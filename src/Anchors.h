@@ -32,6 +32,11 @@ namespace OAA
 		// the ActorTypeNPC keyword (werewolves, vampire lords)
 		std::vector<std::string> creatureRaces;
 
+		// SexLab: lower-case animation tag -> action ids (from "actions" / "handActions") it may
+		// stand for. SexLab has no per-stage actions or roles, so every fitting pair of positions
+		// gets these as candidates and the nearest one (at reference height) is used.
+		std::unordered_map<std::string, std::vector<std::string>> sexlabTags;
+
 		// Loads Data/SKSE/Plugins/OStimAnchorAlign/anchors.json; falls back to built-in defaults.
 		static Anchors Load();
 	};

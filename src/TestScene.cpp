@@ -1,6 +1,7 @@
 #include "TestScene.h"
 
 #include "OStimBridge.h"
+#include "SexLabBridge.h"
 
 namespace OAA::TestScene
 {
@@ -154,9 +155,9 @@ namespace OAA::TestScene
 		});
 	}
 
-	void Start()
+	void Start(Framework a_framework, std::string a_animation)
 	{
-		SKSE::GetTaskInterface()->AddTask([]() {
+		SKSE::GetTaskInterface()->AddTask([a_framework, a_animation]() {
 			const auto player = RE::PlayerCharacter::GetSingleton();
 			if (!player) {
 				return;
@@ -169,6 +170,26 @@ namespace OAA::TestScene
 			}
 			if (IsCreature(partner)) {
 				Pacify(partner);
+			}
+			if (a_framework == Framework::kSexLab) {
+				const auto who = a_animation.empty() ? Describe(partner) : std::format("{}, '{}'", Describe(partner), a_animation);
+				if (!SexLab::StartScene({ player, partner }, a_animation)) {
+					SetStatus(std::format("could not start a SexLab scene with {}", who));
+					return;
+				}
+				SetStatus(std::format("SexLab start requested with {}", who));
+				const size_t before = SexLab::RunningThreads();
+				std::thread([who, before]() {
+					std::this_thread::sleep_for(std::chrono::seconds(20));
+					SKSE::GetTaskInterface()->AddTask([who, before]() {
+						if (SexLab::RunningThreads() > before) {
+							SetStatus(std::format("SexLab scene running with {}", who));
+						} else {
+							SetStatus(std::format("no SexLab scene with {} yet (see Papyrus log / SexLab debug)", who));
+						}
+					});
+				}).detach();
+				return;
 			}
 			// creature first: OCreatures scenes have the creature as actor 0
 			const int32_t id = Bridge::StartScene({ partner, player });

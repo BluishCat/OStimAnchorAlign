@@ -99,7 +99,7 @@ namespace OAA::Bridge
 	bool Connect()
 	{
 		if (!GetModuleHandleA("OStim.dll")) {
-			logger::error("OStim.dll is not loaded; nothing to do");
+			logger::info("OStim.dll is not loaded: OStim support off");
 			return false;
 		}
 		auto map = GetInterfaceMap();
@@ -134,6 +134,8 @@ namespace OAA::Bridge
 		}
 		return builder->start();
 	}
+
+	bool IsConnected() { return g_threads != nullptr; }
 
 	bool IsThreadRunning(int32_t a_threadID)
 	{

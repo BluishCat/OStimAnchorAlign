@@ -72,6 +72,59 @@ namespace OAA
 			return std::format("({:.2f}, {:.2f}, {:.2f})", p.x, p.y, p.z);
 		}
 
+		// SexLab position genders: which body parts a position has (-1 = unknown, anything goes)
+		bool HasPenis(int32_t a_gender) { return a_gender < 0 || a_gender == 0 || a_gender == 2; }
+		bool HasVagina(int32_t a_gender) { return a_gender < 0 || a_gender == 1 || a_gender == 3; }
+		bool Fits(const std::string& a_part, int32_t a_gender)
+		{
+			if (a_part == "penis" || a_part == "testicles") {
+				return HasPenis(a_gender);
+			}
+			if (a_part == "vagina" || a_part == "vulva") {
+				return HasVagina(a_gender);
+			}
+			return true;
+		}
+
+		// SexLab only tags whole animations, without roles: turn every tag into candidate actions
+		// for every pair of positions whose genders fit. Body rules of one tag and pair form a
+		// group, of which only the nearest rule at reference height is used.
+		void ExpandTags(const SceneSnapshot& a_snap, const Anchors& a_anchors, bool a_hands, std::vector<SceneSnapshot::RawAction>& a_out, std::string& a_log)
+		{
+			const auto n = static_cast<int32_t>(a_snap.actors.size());
+			auto gender = [&](int32_t i) { return i < static_cast<int32_t>(a_snap.genders.size()) ? a_snap.genders[i] : -1; };
+			std::set<std::tuple<int32_t, int32_t, std::string>> seen;
+			int32_t group = 0;
+			for (const auto& tag : a_snap.tags) {
+				const auto it = a_anchors.sexlabTags.find(tag);
+				if (it == a_anchors.sexlabTags.end()) {
+					continue;
+				}
+				a_log += " " + tag;
+				for (int32_t i = 0; i < n; ++i) {
+					for (int32_t j = i + 1; j < n; ++j) {
+						const int32_t gid = group++;
+						for (const auto& id : it->second) {
+							for (const auto [a, b] : { std::pair{ i, j }, std::pair{ j, i } }) {
+								if (const auto r = a_anchors.actions.find(id); r != a_anchors.actions.end()) {
+									const bool symmetric = r->second.actorAnchor == r->second.targetAnchor;
+									if ((!symmetric || a == i) && Fits(r->second.actorAnchor, gender(a)) && Fits(r->second.targetAnchor, gender(b)) &&
+										seen.emplace(a, b, id).second) {
+										a_out.push_back({ id, a, b, gid });
+									}
+								}
+								if (const auto h = a_anchors.handActions.find(id); a_hands && h != a_anchors.handActions.end()) {
+									if (Fits(h->second, gender(b)) && seen.emplace(a, b, id).second) {
+										a_out.push_back({ id, a, b, -1 });
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
 		template <class T>
 		bool SameActors(const std::vector<RE::ActorHandle>& a_handles, const std::vector<T>& a_states)
 		{
@@ -116,10 +169,24 @@ namespace OAA
 			}
 		}
 
+		auto actions = a_snapshot.actions;
+		if (!a_snapshot.tags.empty() && settings.sexlab) {
+			std::string used;
+			ExpandTags(a_snapshot, _anchors, settings.sexlabHands, actions, used);
+			std::string genders;
+			for (auto g : a_snapshot.genders) {
+				genders += std::format("{}", g == 0 ? "M" : g == 1 ? "F" : g == 2 ? "Cm" : g == 3 ? "Cf" : "?");
+			}
+			logger::info("thread {} '{}': genders {}, tags used:{} -> {} candidate actions", a_snapshot.threadID, a_snapshot.nodeID, genders,
+				used.empty() ? " (none)"s : used, actions.size());
+		}
+
 		state.constraints.clear();
+		state.picked.clear();
+		state.pickedLast.clear();
 		const auto count = static_cast<int32_t>(state.actors.size());
 		std::string summary;
-		for (const auto& act : a_snapshot.actions) {
+		for (const auto& act : actions) {
 			const auto it = _anchors.actions.find(act.id);
 			if (it == _anchors.actions.end()) {
 				continue;
@@ -134,13 +201,15 @@ namespace OAA
 			c.anchorB = it->second.targetAnchor;
 			c.weight = it->second.weight;
 			c.action = act.id;
-			summary += std::format(" {}[{}:{}->{}:{} w{:.1f}]", c.action, c.a, c.anchorA, c.b, c.anchorB, c.weight);
+			c.group = act.group;
+			summary += act.group >= 0 ? std::format(" {}[{}:{}->{}:{} w{:.1f} g{}]", c.action, c.a, c.anchorA, c.b, c.anchorB, c.weight, c.group) :
+			                            std::format(" {}[{}:{}->{}:{} w{:.1f}]", c.action, c.a, c.anchorA, c.b, c.anchorB, c.weight);
 			state.constraints.push_back(std::move(c));
 		}
 
 		state.handRules.clear();
 		std::string handSummary;
-		for (const auto& act : a_snapshot.actions) {
+		for (const auto& act : actions) {
 			const auto it = _anchors.handActions.find(act.id);
 			if (it == _anchors.handActions.end()) {
 				continue;
@@ -168,7 +237,7 @@ namespace OAA
 		}
 
 		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}", state.threadID, state.nodeID, count,
-			a_snapshot.actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]");
+			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]");
 	}
 
 	void Aligner::ApplySettings(const Settings& a_settings)
@@ -922,7 +991,23 @@ namespace OAA
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
-		for (const auto& c : a_state.constraints) {
+		// candidate rules (SexLab tags): a body part can only be in one place, so candidates are
+		// matched greedily, nearest first (at reference height = where the animation really brings
+		// the two parts together), each (actor, anchor) used at most once. Rules in use last frame
+		// get a bonus so the choice doesn't flicker around the contact distance.
+		struct Cand
+		{
+			size_t rel;
+			size_t ci;
+			float dist;
+		};
+		std::vector<Cand> cands;
+		std::vector<std::pair<int32_t, size_t>> relInfo;  // group, constraint index
+		if (a_state.pickedLast.size() != a_state.constraints.size()) {
+			a_state.pickedLast.assign(a_state.constraints.size(), false);
+		}
+		for (size_t ci = 0; ci < a_state.constraints.size(); ++ci) {
+			const auto& c = a_state.constraints[ci];
 			auto& A = a_state.actors[c.a];
 			auto& B = a_state.actors[c.b];
 			const auto boneA = FindBone(A, c.anchorA, _anchors);
@@ -943,6 +1028,55 @@ namespace OAA
 				return rel - (rel - s.heelWorld) / h;
 			};
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)) });
+			relInfo.emplace_back(c.group, ci);
+			if (c.group >= 0) {
+				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
+					const float h = std::fabs(s.height - 1.0f) >= cfg.minHeightDiff ? s.height : 1.0f;
+					const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
+					return (rel - s.heelWorld) / h;
+				};
+				const auto ra = refPos(A, boneA) + A.root->world.translate;
+				const auto rb = refPos(B, boneB) + B.root->world.translate;
+				cands.push_back({ rels.size() - 1, ci, (ra - rb).Length() });
+			}
+		}
+		if (!cands.empty()) {
+			constexpr float kKeepBonus = 0.75f;   // sorting: rules in use count as this much nearer
+			constexpr float kKeepReach = 1.3f;    // ... and stay in use up to this x contact distance
+			auto effective = [&](const Cand& c) { return a_state.pickedLast[c.ci] ? c.dist * kKeepBonus : c.dist; };
+			std::ranges::sort(cands, {}, effective);
+			std::set<std::pair<int32_t, std::string>> used;
+			std::vector<bool> keep(rels.size(), true);
+			std::vector<bool> nowPicked(a_state.constraints.size(), false);
+			for (const auto& cd : cands) {
+				keep[cd.rel] = false;
+			}
+			std::string names, detail;
+			for (const auto& cd : cands) {
+				const auto& c = a_state.constraints[cd.ci];
+				const float reach = cfg.contactDistance * (a_state.pickedLast[cd.ci] ? kKeepReach : 1.0f);
+				if (cd.dist > reach || used.contains({ c.a, c.anchorA }) || used.contains({ c.b, c.anchorB })) {
+					continue;
+				}
+				used.emplace(c.a, c.anchorA);
+				used.emplace(c.b, c.anchorB);
+				keep[cd.rel] = true;
+				nowPicked[cd.ci] = true;
+				names += std::format(" {}[{}->{}]", c.action, c.a, c.b);
+				detail += std::format(" {}[{}->{} d={:.1f}]", c.action, c.a, c.b, cd.dist);
+			}
+			std::vector<Rel> kept;
+			for (size_t k = 0; k < rels.size(); ++k) {
+				if (keep[k]) {
+					kept.push_back(rels[k]);
+				}
+			}
+			rels = std::move(kept);
+			a_state.pickedLast = std::move(nowPicked);
+			if (cfg.verbose && names != a_state.picked) {
+				logger::info("thread {} candidates in use:{}", a_state.threadID, detail.empty() ? " (none near enough)"s : detail);
+			}
+			a_state.picked = std::move(names);
 		}
 
 		// --- 3. weighted least squares for one offset per actor (Gauss-Seidel, per axis) ---
@@ -1219,6 +1353,9 @@ namespace OAA
 				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
 			}
 			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s);
+			if (!a_state.picked.empty() || std::ranges::any_of(a_state.constraints, [](const Constraint& c) { return c.group >= 0; })) {
+				logger::info("thread {} node '{}' candidates in use:{}", a_state.threadID, a_state.nodeID, a_state.picked.empty() ? " (none near enough)"s : a_state.picked);
+			}
 			if (anyCreature) {
 				// which bones the rules used, and where creature bones sit in the creature's own frame
 				// (to tune creature bone lists and the measured-height mode)

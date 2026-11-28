@@ -15,9 +15,16 @@ namespace OAA::TestScene
 
 	// spawn a peaceful creature of Choices()[a_index] next to the player
 	void Spawn(int a_index);
-	// start an OStim scene: player + (console-selected actor, else the creature spawned last, else
+	enum class Framework
+	{
+		kOStim,
+		kSexLab
+	};
+
+	// start a scene: player + (console-selected actor, else the creature spawned last, else
 	// the nearest creature within ~20 m)
-	void Start();
+	// a_animation: SexLab only; exact registered animation name, empty = SexLab picks
+	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
 	// delete every creature spawned by Spawn()
 	void Cleanup();
 

@@ -133,6 +133,38 @@ namespace OAA
 				{ "breast", { cChest } },
 			};
 			a.creatureRaces = { "werewolf", "vampirebeast" };
+
+			a.sexlabTags = {
+				{ "vaginal", { "vaginalsex" } },
+				{ "anal", { "analsex" } },
+				{ "doublepen", { "vaginalsex", "analsex" } },
+				{ "triplepen", { "vaginalsex", "analsex", "blowjob" } },
+				{ "oral", { "blowjob", "vulvaleating", "anallicking" } },
+				{ "blowjob", { "blowjob" } },
+				{ "deepthroat", { "deepthroating" } },
+				{ "spitroast", { "blowjob", "vaginalsex", "analsex" } },
+				{ "cunnilingus", { "vulvaleating" } },
+				{ "facesit", { "vulvaleating", "anallicking" } },
+				{ "69", { "blowjob", "vulvaleating" } },
+				{ "rimjob", { "anallicking" } },
+				{ "balljob", { "testicularlicking" } },
+				{ "kissing", { "kissing" } },
+				{ "boobjob", { "boobjob" } },
+				{ "titjob", { "boobjob" } },
+				{ "footjob", { "footjob" } },
+				{ "thighjob", { "thighjob" } },
+				{ "buttjob", { "buttjob" } },
+				{ "tribbing", { "tribbing" } },
+				{ "scissoring", { "tribbing" } },
+				{ "lesbian", { "tribbing", "vulvaleating", "kissing" } },
+				{ "hugging", { "hugging" } },
+				{ "cuddling", { "hugging" } },
+				{ "spooning", { "hugging" } },
+				{ "handjob", { "handjob" } },
+				{ "fingering", { "vaginalfingering", "analfingering" } },
+				{ "fisting", { "vaginalfisting" } },
+				{ "breastfeeding", { "suckingnipple" } },
+			};
 			return a;
 		}
 
@@ -189,7 +221,7 @@ namespace OAA
 
 		std::ifstream in(kJsonPath);
 		if (!in) {
-			logger::info("anchors.json not found, using built-in defaults ({} actions, {} hand actions)", a.actions.size(), a.handActions.size());
+			logger::info("anchors.json not found, using built-in defaults ({} actions, {} hand actions, {} SexLab tags)", a.actions.size(), a.handActions.size(), a.sexlabTags.size());
 			return a;
 		}
 
@@ -199,6 +231,7 @@ namespace OAA
 			if (j.value("replaceDefaults", false)) {
 				a.actions.clear();
 				a.handActions.clear();
+				a.sexlabTags.clear();
 			}
 
 			if (auto it = j.find("handTargets"); it != j.end() && it->is_object()) {
@@ -232,6 +265,27 @@ namespace OAA
 
 			if (auto it = j.find("bones"); it != j.end() && it->is_object()) {
 				ReadBoneLists(*it, a.bones);
+			}
+
+			if (auto it = j.find("sexlabTags"); it != j.end() && it->is_object()) {
+				for (auto& [tag, list] : it->items()) {
+					const auto key = Lower(tag);
+					std::vector<std::string> ids;
+					if (list.is_string()) {
+						ids.push_back(Lower(list.get<std::string>()));
+					} else if (list.is_array()) {
+						for (auto& id : list) {
+							if (id.is_string() && !id.get<std::string>().empty()) {
+								ids.push_back(Lower(id.get<std::string>()));
+							}
+						}
+					}
+					if (ids.empty()) {
+						a.sexlabTags.erase(key);  // "tag": null / [] disables a default tag
+					} else {
+						a.sexlabTags[key] = std::move(ids);
+					}
+				}
 			}
 
 			if (auto it = j.find("actions"); it != j.end() && it->is_object()) {
@@ -277,8 +331,19 @@ namespace OAA
 			return !ok;
 		});
 
-		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets",
-			a.bones.size(), a.actions.size(), a.handTargets.size(), a.handActions.size(), a.creatureBones.size(), a.creatureHandTargets.size());
+		for (auto& [tag, ids] : a.sexlabTags) {
+			std::erase_if(ids, [&](const std::string& id) {
+				const bool ok = a.actions.contains(id) || a.handActions.contains(id);
+				if (!ok) {
+					logger::warn("SexLab tag '{}' maps to unknown action '{}', ignored", tag, id);
+				}
+				return !ok;
+			});
+		}
+		std::erase_if(a.sexlabTags, [](const auto& kv) { return kv.second.empty(); });
+
+		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets, {} SexLab tags",
+			a.bones.size(), a.actions.size(), a.handTargets.size(), a.handActions.size(), a.creatureBones.size(), a.creatureHandTargets.size(), a.sexlabTags.size());
 		return a;
 	}
 }

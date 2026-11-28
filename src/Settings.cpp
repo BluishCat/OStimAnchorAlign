@@ -87,6 +87,9 @@ namespace OAA
 		s.restoreHeels = ReadInt(L"General", L"bRestoreHeels", 1) != 0;
 		s.creatures = ReadInt(L"Creatures", L"bEnabled", 1) != 0;
 		s.creatureHeight = std::clamp(ReadInt(L"Creatures", L"iHeightMode", 0), 0, 1);
+		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
+		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
+		s.contactDistance = std::clamp(ReadFloat(L"SexLab", L"fContactDistance", s.contactDistance), 1.0f, 200.0f);
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
 		return s;
@@ -156,6 +159,9 @@ namespace OAA
 		WriteInt(L"General", L"bRestoreHeels", restoreHeels ? 1 : 0);
 		WriteInt(L"Creatures", L"bEnabled", creatures ? 1 : 0);
 		WriteInt(L"Creatures", L"iHeightMode", creatureHeight);
+		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);
+		WriteInt(L"SexLab", L"bHandRules", sexlabHands ? 1 : 0);
+		WriteFloat(L"SexLab", L"fContactDistance", contactDistance);
 		WriteInt(L"Debug", L"bVerboseLog", verbose ? 1 : 0);
 		WriteInt(L"Debug", L"iUpdateHook", updateHook);
 	}

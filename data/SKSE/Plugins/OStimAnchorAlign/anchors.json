@@ -1,4 +1,4 @@
-// OStimAnchorAlign rules. Comments are allowed. Re-read at the start of every OStim scene.
+// OStimAnchorAlign rules. Comments are allowed. Re-read at the start of every OStim / SexLab scene.
 //
 // "bones":   anchor name -> list of skeleton node names; the first one that exists is used.
 //            Anchors don't have to be exact contact points: the plugin keeps the relation the two
@@ -15,7 +15,13 @@
 //            genital bones); creatureBones "fallback" is used when no other bone of an anchor exists.
 // "creatureRaces": race editor ID substrings treated as creatures even with the ActorTypeNPC
 //            keyword (default ["werewolf", "vampirebeast"]). Races without ActorTypeNPC always are.
-// "replaceDefaults": true drops the built-in action and hand action lists, so only the ones below apply.
+// "sexlabTags": SexLab animation tag -> action ids above that it may stand for. SexLab has no
+//            roles, so each tag is tried for every pair of positions whose genders fit (penis =
+//            male / male creature position, vagina = female position); only the rule whose two
+//            parts are nearest at reference height (and within [SexLab] fContactDistance) is used;
+//            each body part of an actor takes part in at most one such rule at a time.
+//            Set a tag to null or [] to disable it.
+// "replaceDefaults": true drops the built-in action, hand action and SexLab tag lists, so only the ones below apply.
 {
   "replaceDefaults": false,
   "bones": {
@@ -102,5 +108,36 @@
     "holdingarm": "arm",
     "holdingfoot": "foot",
     "holdingbody": "body"
+  },
+  "sexlabTags": {
+    "vaginal": ["vaginalsex"],
+    "anal": ["analsex"],
+    "doublepen": ["vaginalsex", "analsex"],
+    "triplepen": ["vaginalsex", "analsex", "blowjob"],
+    "oral": ["blowjob", "vulvaleating", "anallicking"],
+    "blowjob": ["blowjob"],
+    "deepthroat": ["deepthroating"],
+    "spitroast": ["blowjob", "vaginalsex", "analsex"],
+    "cunnilingus": ["vulvaleating"],
+    "facesit": ["vulvaleating", "anallicking"],
+    "69": ["blowjob", "vulvaleating"],
+    "rimjob": ["anallicking"],
+    "balljob": ["testicularlicking"],
+    "kissing": ["kissing"],
+    "boobjob": ["boobjob"],
+    "titjob": ["boobjob"],
+    "footjob": ["footjob"],
+    "thighjob": ["thighjob"],
+    "buttjob": ["buttjob"],
+    "tribbing": ["tribbing"],
+    "scissoring": ["tribbing"],
+    "lesbian": ["tribbing", "vulvaleating", "kissing"],
+    "hugging": ["hugging"],
+    "cuddling": ["hugging"],
+    "spooning": ["hugging"],
+    "handjob": ["handjob"],
+    "fingering": ["vaginalfingering", "analfingering"],
+    "fisting": ["vaginalfisting"],
+    "breastfeeding": ["suckingnipple"]
   }
 }

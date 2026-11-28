@@ -1,7 +1,9 @@
 #include "UI.h"
 
 #include "Aligner.h"
+#include "OStimBridge.h"
 #include "Settings.h"
+#include "SexLabBridge.h"
 #include "TestScene.h"
 
 #include "SKSEMenuFramework.h"
@@ -282,6 +284,20 @@ namespace OAA::UI
 			}
 			EndDisabled();
 
+			if (SexLab::IsConnected()) {
+				SeparatorText("SexLab");
+				Check("Align SexLab scenes", "SexLabのシーンも補正する", "sexlab", &g_cfg.sexlab);
+				Help("SexLab only tags whole animations (Vaginal, Oral, Kissing...), without saying who does what in which stage. The rules are guessed from the tags and the position genders; of each guess only the pairing whose body parts the animation really brings together is used.",
+					"SexLabのアニメにはタグ（Vaginal、Oral、Kissingなど）しかなく、ステージごとに誰が何をしているかの情報がありません。タグとポジションの性別から補正ルールを推測し、その中からアニメで実際に近づいている部位の組み合わせだけを使います。");
+				BeginDisabled(!g_cfg.sexlab);
+				Check("Hand tags bend arms (handjob, fingering)", "手のタグで腕を曲げる（Handjob、Fingering）", "sexlabhands", &g_cfg.sexlabHands);
+				Help("Arm IK for hand tags. The hand only moves when it is already near the part in the animation.", "手のタグで腕のIKを使います。アニメで手がその部位の近くにある場合だけ動きます。");
+				Slider("Contact distance", "接触とみなす距離", "contact", &g_cfg.contactDistance, 5.0f, 60.0f, "%.0f");
+				Help("A guessed rule is used only when its two body parts are this close at the animation's reference height. Smaller = fewer, safer rules.",
+					"推測したルールは、アニメ基準の身長で2つの部位がこの距離以内にある場合だけ使います。小さくすると、使うルールは減りますが安全になります。");
+				EndDisabled();
+			}
+
 			if (CollapsingHeader(L("Test scene", "テスト用シーン", "test").c_str())) {
 				static int pick = 0;
 				const auto& choices = TestScene::Choices();
@@ -293,9 +309,18 @@ namespace OAA::UI
 				if (Button(L("Spawn next to me", "目の前に出す", "testspawn").c_str())) {
 					TestScene::Spawn(pick);
 				}
-				SameLine();
-				if (Button(L("Start scene", "シーン開始", "teststart").c_str())) {
-					TestScene::Start();
+				if (Bridge::IsConnected()) {
+					SameLine();
+					if (Button(L("Start scene", "シーン開始", "teststart").c_str())) {
+						TestScene::Start(TestScene::Framework::kOStim);
+					}
+				}
+				static std::string slAnim;  // picked SexLab animation (empty = random)
+				if (SexLab::IsConnected()) {
+					SameLine();
+					if (Button(L("Start SexLab scene", "SexLabシーン開始", "teststartsl").c_str())) {
+						TestScene::Start(TestScene::Framework::kSexLab, slAnim);
+					}
 				}
 				SameLine();
 				if (Button(L("Remove spawned", "出したものを消す", "testclean").c_str())) {
@@ -303,6 +328,60 @@ namespace OAA::UI
 				}
 				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the creature spawned last, else the nearest creature.",
 					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」の順に選びます。");
+				if (SexLab::IsConnected()) {
+					static char filter[64] = "";
+					static std::vector<SexLab::AnimInfo> anims;
+					static bool requested = false;
+					if (Button(L("Load SexLab animations", "SexLabのアニメ一覧を読み込む", "slanimload").c_str())) {
+						SexLab::RefreshAnimations();
+						anims.clear();
+						requested = true;
+					}
+					if (requested && anims.empty()) {
+						anims = SexLab::Animations();  // filled by the main-thread task a frame later
+					}
+					SameLine();
+					SetNextItemWidth(200.0f);
+					InputText(L("Filter (name or tag)", "絞り込み（名前・タグ）", "slanimfilter").c_str(), filter, sizeof(filter));
+					std::string f = filter;
+					std::ranges::transform(f, f.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					auto lower = [](std::string s) {
+						std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+						return s;
+					};
+					const std::string randomLabel = T("(random: SexLab picks)", "（ランダム：SexLabが選ぶ）");
+					if (BeginCombo(L("Animation", "アニメ", "slanimpick").c_str(), slAnim.empty() ? randomLabel.c_str() : slAnim.c_str())) {
+						if (Selectable(randomLabel.c_str(), slAnim.empty())) {
+							slAnim.clear();
+						}
+						int shown = 0;
+						for (const auto& a : anims) {
+							if (a.actors != 2 || !a.enabled) {
+								continue;
+							}
+							if (!f.empty() && lower(a.name).find(f) == std::string::npos && lower(a.tags).find(f) == std::string::npos) {
+								continue;
+							}
+							if (++shown > 300) {
+								TextDisabled("%s", T("... (narrow the filter)", "…（絞り込んでください）"));
+								break;
+							}
+							const auto label = std::format("{}{}##{}", a.creature ? "[C] " : "", a.name, a.name);
+							if (Selectable(label.c_str(), slAnim == a.name)) {
+								slAnim = a.name;
+							}
+							if (IsItemHovered() && !a.tags.empty()) {
+								SetTooltip("%s", a.tags.c_str());
+							}
+						}
+						EndCombo();
+					}
+					Help("Press 'Load' once (if the list stays empty, close and reopen the menu). Only enabled 2-actor animations are listed; [C] = creature. The partner must fit the animation, or SexLab refuses or picks another.",
+						"最初に「読み込む」を押してください（一覧が空のままなら、メニューを一度閉じて開き直してください）。有効な2人用のアニメだけを表示します。[C] はクリーチャー用です。相手がアニメに合わないと、SexLabは開始を拒否するか別のアニメを選びます。");
+					if (requested) {
+						TextDisabled("%s", std::format("{} {}", anims.size(), T("animations loaded", "件のアニメを読み込み済み")).c_str());
+					}
+				}
 				if (const auto st = TestScene::Status(); !st.empty()) {
 					TextDisabled("%s", st.c_str());
 				}

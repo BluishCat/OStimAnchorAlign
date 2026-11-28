@@ -1,5 +1,6 @@
 #include "Aligner.h"
 #include "OStimBridge.h"
+#include "SexLabBridge.h"
 #include "UI.h"
 
 namespace
@@ -189,7 +190,14 @@ namespace
 			g_mainThread = std::this_thread::get_id();  // plugin messages arrive on the main thread
 			g_useTask = OAA::Settings::Load().updateHook == 1;
 			logger::info("per-frame work runs {}", g_useTask ? "in Main::Update (main thread)" : "directly in the HUD advance (legacy)");
-			g_connected = OAA::Bridge::Connect();
+			{
+				const bool ostim = OAA::Bridge::Connect();
+				const bool sexlab = OAA::SexLab::Connect();
+				g_connected = ostim || sexlab;
+				if (!g_connected) {
+					logger::error("neither OStim nor SexLab is loaded; nothing to do");
+				}
+			}
 			if (g_connected) {
 				// Main::Update (main thread) by default; the HUD advance only as a fallback.
 				if (!g_useTask || !MainUpdateHook::Install()) {
@@ -209,7 +217,11 @@ namespace
 				}
 			}
 			break;
+		case SKSE::MessagingInterface::kDataLoaded:
+			OAA::SexLab::OnDataLoaded();
+			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
+			OAA::SexLab::Reset();
 			if (g_connected) {
 				// 3D is rebuilt on load; just forget everything
 				SKSE::GetTaskInterface()->AddTask([]() { OAA::Aligner::Get().RestoreAll(); });

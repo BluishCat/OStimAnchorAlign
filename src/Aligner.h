@@ -5,8 +5,8 @@
 
 namespace OAA
 {
-	// What we copy out of OStim inside its listener callbacks, so the main-thread update
-	// never has to touch OStim objects.
+	// What we copy out of the framework (OStim listener callbacks, SexLab mod events), so the
+	// main-thread update never has to touch framework objects.
 	struct SceneSnapshot
 	{
 		struct RawAction
@@ -14,12 +14,19 @@ namespace OAA
 			std::string id;
 			int32_t actor = -1;
 			int32_t target = -1;
+			int32_t group = -1;  // >= 0: candidate; only the nearest rule of each group is used
 		};
 
 		int32_t threadID = -1;
 		std::string nodeID;
 		std::vector<RE::ActorHandle> actors;
 		std::vector<RawAction> actions;
+
+		// SexLab: animation tags (lower case) and position genders (0 male, 1 female, 2 male
+		// creature, 3 female creature, -1 unknown); expanded into candidate actions via
+		// anchors.json "sexlabTags"
+		std::vector<std::string> tags;
+		std::vector<int32_t> genders;
 	};
 
 	class Aligner
@@ -134,6 +141,7 @@ namespace OAA
 			std::string anchorB;
 			float weight = 1.0f;
 			std::string action;
+			int32_t group = -1;
 		};
 
 		struct ThreadState
@@ -150,6 +158,8 @@ namespace OAA
 			float verboseTimer = 0.0f;
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
+			std::string picked;  // candidate rules in use (SexLab tags), for the log
+			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
 		};
 
 		Aligner() = default;
