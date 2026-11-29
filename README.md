@@ -42,7 +42,7 @@ action metadata:
 
 ## Requirements
 
-- Skyrim SE 1.5.97 / AE 1.6.x, or Skyrim VR 1.4.15 (experimental, see Compatibility)
+- Skyrim SE 1.5.97 / AE 1.6.x / 1.7.x, or Skyrim VR 1.4.15 (experimental, see Compatibility)
 - SKSE64 (VR: SKSEVR)
 - Address Library for SKSE Plugins (VR: VR Address Library for SKSEVR)
 - OStim Standalone 7.5 or newer (VR: OStim Standalone VR on top of it)
@@ -81,7 +81,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - **Fabulous Poser** and other skeleton editors: since 0.5.0 everything runs on the main thread in a fixed order, which should stop jitter and snapping back (untested with Fabulous Poser). The pause hotkey turns all corrections off.
 - **OStim Alignment Heel Fix**: not needed since 0.5.0. Running both would probably correct heels twice; if you keep it, set `bHeelAware = 0` and `bRestoreHeels = 0`.
 - **SexLab** (experimental, since 0.7.0): SexLab Framework 1.66. Rules are guessed from animation tags, so they are less precise than with OStim; stages without fitting tags are left alone. SexLab P+ is not supported yet (its threads work differently). Not tested in game yet.
-- Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b. Not tested: SE 1.5.97, Skyrim 1.7.x, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
+- Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b; reported working on 1.7.104 by a user. Not tested: SE 1.5.97, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
 - **Skyrim VR (experimental, since 0.6.1)**: the same DLL works on VR 1.4.15 with OStim Standalone VR. Confirmed: it loads and runs every frame on the main thread, and a first in-game test by a user looks right. Keep OStim's **Disable Scaling ON** in VR too, or OStim rescales the actors anyway. The in-game menu works in VR with SKSE Menu Framework (which needs ImGui VR Helper there). Still little tested, especially scenes with the player. Reports (log + stage name) are very welcome.
 
 ## Limits
@@ -95,6 +95,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.7.2**: nipple sucking/licking is aligned at the breast instead of the spine, which removes the gap between mouth and breast with a smaller partner
 - **0.7.1**: kisses and other mouth rules (blowjob, cunnilingus, ...) are aligned at the mouth instead of the head bone at the neck, which fixes kisses drifting apart in some stages
 - **0.7.0**: SexLab Framework support (experimental): rules guessed from animation tags and position genders, nearest-contact selection per stage (each body part in at most one rule), `[SexLab]` settings and menu section, SexLab test scene with an animation picker
 

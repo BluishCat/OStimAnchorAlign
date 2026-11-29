@@ -24,6 +24,7 @@ namespace OAA
 				{ "mouth", { "NPC Head MagicNode [Hmag]", "NPC Head [Head]" } },
 				{ "neck", { "NPC Neck [Neck]" } },
 				{ "chest", { "NPC Spine2 [Spn2]" } },
+				{ "breast", { "NPC L Breast", "NPC Spine2 [Spn2]" } },
 				{ "hand", { "NPC R Hand [RHnd]" } },
 				{ "foot", { "NPC L Foot [Lft ]" } },
 				{ "thigh", { "NPC L Thigh [LThg]" } },
@@ -41,7 +42,7 @@ namespace OAA
 			add({ "kissing", "frenchkissing" }, "mouth", "mouth", 1.0f);
 			add({ "kissingcheek" }, "mouth", "head", 0.7f);
 			add({ "kissingneck", "vampirebiting" }, "mouth", "neck", 0.7f);
-			add({ "suckingnipple", "lickingnipple" }, "mouth", "chest", 0.7f);
+			add({ "suckingnipple", "lickingnipple" }, "mouth", "breast", 0.7f);
 			add({ "breastsmothering" }, "chest", "head", 0.6f);
 			add({ "buttsmothering" }, "pelvis", "head", 0.6f);
 			add({ "boobjob" }, "chest", "penis", 0.8f);

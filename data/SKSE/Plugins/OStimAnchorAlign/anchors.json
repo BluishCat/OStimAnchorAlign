@@ -4,6 +4,7 @@
 //            Anchors don't have to be exact contact points: the plugin keeps the relation the two
 //            anchors would have at reference height. "mouth" uses the head's magic node (in front of
 //            the face), which keeps kisses together better than the head bone (at the neck).
+//            "breast" uses the breast bone (front surface) for nipple rules, "chest" the spine.
 // "actions": OStim action id (see SKSE/Plugins/OStim/actions) -> which anchor of the action
 //            actor and of the action target should stay together, and how much this rule counts.
 //            Set an action to null to disable it. Actions not listed here are ignored.
@@ -32,6 +33,7 @@
     "anus": ["NPC Pelvis [Pelv]"],
     "head": ["NPC Head [Head]"],
     "mouth": ["NPC Head MagicNode [Hmag]", "NPC Head [Head]"],
+    "breast": ["NPC L Breast", "NPC Spine2 [Spn2]"],
     "neck": ["NPC Neck [Neck]"],
     "chest": ["NPC Spine2 [Spn2]"],
     "hand": ["NPC R Hand [RHnd]"],
@@ -55,8 +57,8 @@
     "kissingcheek": { "actor": "mouth", "target": "head", "weight": 0.7 },
     "kissingneck": { "actor": "mouth", "target": "neck", "weight": 0.7 },
     "vampirebiting": { "actor": "mouth", "target": "neck", "weight": 0.7 },
-    "suckingnipple": { "actor": "mouth", "target": "chest", "weight": 0.7 },
-    "lickingnipple": { "actor": "mouth", "target": "chest", "weight": 0.7 },
+    "suckingnipple": { "actor": "mouth", "target": "breast", "weight": 0.7 },
+    "lickingnipple": { "actor": "mouth", "target": "breast", "weight": 0.7 },
     "breastsmothering": { "actor": "chest", "target": "head", "weight": 0.6 },
     "buttsmothering": { "actor": "pelvis", "target": "head", "weight": 0.6 },
     "boobjob": { "actor": "chest", "target": "penis", "weight": 0.8 },
