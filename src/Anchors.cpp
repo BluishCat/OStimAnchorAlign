@@ -21,7 +21,7 @@ namespace OAA
 				{ "vagina", { "VaginaDeep1", "NPC Pelvis [Pelv]" } },
 				{ "anus", { "NPC Pelvis [Pelv]" } },
 				{ "head", { "NPC Head [Head]" } },
-				{ "mouth", { "NPC Head [Head]" } },
+				{ "mouth", { "NPC Head MagicNode [Hmag]", "NPC Head [Head]" } },
 				{ "neck", { "NPC Neck [Neck]" } },
 				{ "chest", { "NPC Spine2 [Spn2]" } },
 				{ "hand", { "NPC R Hand [RHnd]" } },

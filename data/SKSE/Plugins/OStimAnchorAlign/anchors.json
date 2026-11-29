@@ -2,7 +2,8 @@
 //
 // "bones":   anchor name -> list of skeleton node names; the first one that exists is used.
 //            Anchors don't have to be exact contact points: the plugin keeps the relation the two
-//            anchors would have at reference height, so the head works fine as "mouth".
+//            anchors would have at reference height. "mouth" uses the head's magic node (in front of
+//            the face), which keeps kisses together better than the head bone (at the neck).
 // "actions": OStim action id (see SKSE/Plugins/OStim/actions) -> which anchor of the action
 //            actor and of the action target should stay together, and how much this rule counts.
 //            Set an action to null to disable it. Actions not listed here are ignored.
@@ -30,7 +31,7 @@
     "vagina": ["VaginaDeep1", "NPC Pelvis [Pelv]"],
     "anus": ["NPC Pelvis [Pelv]"],
     "head": ["NPC Head [Head]"],
-    "mouth": ["NPC Head [Head]"],
+    "mouth": ["NPC Head MagicNode [Hmag]", "NPC Head [Head]"],
     "neck": ["NPC Neck [Neck]"],
     "chest": ["NPC Spine2 [Spn2]"],
     "hand": ["NPC R Hand [RHnd]"],
