@@ -23,6 +23,12 @@
 //            parts are nearest at reference height (and within [SexLab] fContactDistance) is used;
 //            each body part of an actor takes part in at most one such rule at a time.
 //            Set a tag to null or [] to disable it.
+// "sexlabPositionTags": SexLab P+ only. P+ tags each position per stage with its role (aVaginal =
+//            this position penetrates, pVaginal = is penetrated, bKissing = both ...). A position
+//            with the "actor" tag is the actor of the actions, one with the "target" tag the
+//            target; an empty tag means any other position. The nearest-contact check above
+//            still applies. If the list is present it replaces the built-in one. Stages without
+//            matching role tags fall back to "sexlabTags" with the stage's tags.
 // "replaceDefaults": true drops the built-in action, hand action and SexLab tag lists, so only the ones below apply.
 {
   "replaceDefaults": false,
@@ -142,5 +148,19 @@
     "fingering": ["vaginalfingering", "analfingering"],
     "fisting": ["vaginalfisting"],
     "breastfeeding": ["suckingnipple"]
-  }
+  },
+  "sexlabPositionTags": [
+    { "actor": "avaginal", "target": "pvaginal", "actions": ["vaginalsex"] },
+    { "actor": "aanal", "target": "panal", "actions": ["analsex"] },
+    { "actor": "aoral", "target": "poral", "actions": ["blowjob", "vulvaleating", "anallicking"] },
+    { "actor": "adeepthroat", "target": "pdeepthroat", "actions": ["deepthroating"] },
+    { "actor": "alickingshaft", "target": "plickingshaft", "actions": ["penilelicking"] },
+    { "actor": "bkissing", "target": "bkissing", "actions": ["kissing"] },
+    { "actor": "aboobjob", "target": "pboobjob", "actions": ["boobjob"] },
+    { "actor": "afootjob", "target": "pfootjob", "actions": ["footjob"] },
+    { "actor": "ahandjob", "target": "phandjob", "actions": ["handjob"] },
+    { "actor": "agrinding", "target": "pgrinding", "actions": ["tribbing", "grindingthigh"] },
+    { "actor": "pgrinding", "target": "agrinding", "actions": ["buttjob"] },
+    { "actor": "", "target": "pstimulation", "actions": ["vaginalfingering", "analfingering"] }
+  ]
 }

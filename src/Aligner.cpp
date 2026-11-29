@@ -125,6 +125,63 @@ namespace OAA
 			}
 		}
 
+		// SexLab P+: position tags say who does what. Each rule and actor position forms one
+		// candidate group over every fitting partner and action (only the nearest is used).
+		void ExpandPositionTags(const SceneSnapshot& a_snap, const Anchors& a_anchors, bool a_hands, std::vector<SceneSnapshot::RawAction>& a_out,
+			std::string& a_log)
+		{
+			const auto n = static_cast<int32_t>(a_snap.actors.size());
+			auto gender = [&](int32_t i) { return i < static_cast<int32_t>(a_snap.genders.size()) ? a_snap.genders[i] : -1; };
+			auto has = [&](int32_t i, const std::string& tag) {
+				if (tag.empty()) {
+					return true;
+				}
+				if (i >= static_cast<int32_t>(a_snap.positionTags.size())) {
+					return false;
+				}
+				const auto& t = a_snap.positionTags[i];
+				return std::ranges::find(t, tag) != t.end();
+			};
+			std::set<std::tuple<int32_t, int32_t, std::string>> seen;
+			int32_t group = 10000;  // apart from ExpandTags' groups
+			for (const auto& rule : a_anchors.sexlabPositionTags) {
+				const bool symmetric = rule.actorTag == rule.targetTag;
+				// the side that carries a tag anchors the group (pStimulation: the target)
+				const bool byTarget = rule.actorTag.empty();
+				for (int32_t k = 0; k < n; ++k) {
+					if (!has(k, byTarget ? rule.targetTag : rule.actorTag)) {
+						continue;
+					}
+					const int32_t gid = group++;
+					bool any = false;
+					for (int32_t o = 0; o < n; ++o) {
+						if (o == k || (symmetric && o < k) || !has(o, byTarget ? rule.actorTag : rule.targetTag)) {
+							continue;
+						}
+						const int32_t a = byTarget ? o : k;
+						const int32_t b = byTarget ? k : o;
+						for (const auto& id : rule.actions) {
+							if (const auto r = a_anchors.actions.find(id); r != a_anchors.actions.end()) {
+								if (Fits(r->second.actorAnchor, gender(a)) && Fits(r->second.targetAnchor, gender(b)) && seen.emplace(a, b, id).second) {
+									a_out.push_back({ id, a, b, gid });
+									any = true;
+								}
+							}
+							if (const auto h = a_anchors.handActions.find(id); a_hands && h != a_anchors.handActions.end()) {
+								if (Fits(h->second, gender(b)) && seen.emplace(a, b, id).second) {
+									a_out.push_back({ id, a, b, -1 });
+									any = true;
+								}
+							}
+						}
+					}
+					if (any) {
+						a_log += std::format(" {}{}", k, byTarget ? rule.targetTag : rule.actorTag);
+					}
+				}
+			}
+		}
+
 		template <class T>
 		bool SameActors(const std::vector<RE::ActorHandle>& a_handles, const std::vector<T>& a_states)
 		{
@@ -170,15 +227,23 @@ namespace OAA
 		}
 
 		auto actions = a_snapshot.actions;
-		if (!a_snapshot.tags.empty() && settings.sexlab) {
+		if ((!a_snapshot.tags.empty() || !a_snapshot.positionTags.empty()) && settings.sexlab) {
 			std::string used;
-			ExpandTags(a_snapshot, _anchors, settings.sexlabHands, actions, used);
+			bool byPosition = false;
+			if (!a_snapshot.positionTags.empty()) {
+				ExpandPositionTags(a_snapshot, _anchors, settings.sexlabHands, actions, used);
+				byPosition = !actions.empty();
+			}
+			if (!byPosition) {
+				used.clear();
+				ExpandTags(a_snapshot, _anchors, settings.sexlabHands, actions, used);
+			}
 			std::string genders;
 			for (auto g : a_snapshot.genders) {
 				genders += std::format("{}", g == 0 ? "M" : g == 1 ? "F" : g == 2 ? "Cm" : g == 3 ? "Cf" : "?");
 			}
-			logger::info("thread {} '{}': genders {}, tags used:{} -> {} candidate actions", a_snapshot.threadID, a_snapshot.nodeID, genders,
-				used.empty() ? " (none)"s : used, actions.size());
+			logger::info("thread {} '{}': genders {}, {} tags used:{} -> {} candidate actions", a_snapshot.threadID, a_snapshot.nodeID, genders,
+				byPosition ? "position" : "animation", used.empty() ? " (none)"s : used, actions.size());
 		}
 
 		state.constraints.clear();

@@ -23,8 +23,12 @@ namespace OAA::TestScene
 
 	// start a scene: player + (console-selected actor, else the creature spawned last, else
 	// the nearest creature within ~20 m)
-	// a_animation: SexLab only; exact registered animation name, empty = SexLab picks
+	// a_animation: SexLab only; 1.6x = exact registered animation name, P+ = scene id;
+	// empty = SexLab picks
 	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
+	// reads the SexLab animations for the picker (P+: the scenes that fit the player and the
+	// partner Start would use); SexLab::Animations() has them a few frames later
+	void LoadSexLabAnimations();
 	// delete every creature spawned by Spawn()
 	void Cleanup();
 

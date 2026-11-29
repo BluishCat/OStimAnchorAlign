@@ -72,6 +72,16 @@ namespace OAA::TestScene
 					return actor;
 				}
 			}
+			// the actor under the crosshair (look at them, then open the menu): console clicks
+			// can miss NPCs, e.g. when a cursor mod moves the menu cursor
+			if (const auto pick = RE::CrosshairPickData::GetSingleton()) {
+				if (auto ref = pick->GetActiveTarget().get()) {
+					if (auto actor = ref->As<RE::Actor>(); actor && actor != a_player && !actor->IsDead()) {
+						a_how = "crosshair";
+						return actor;
+					}
+				}
+			}
 			for (auto it = g_spawned.rbegin(); it != g_spawned.rend(); ++it) {
 				if (auto actor = it->get(); actor && !actor->IsDead() && actor->Is3DLoaded()) {
 					a_how = "spawned";
@@ -79,19 +89,32 @@ namespace OAA::TestScene
 				}
 			}
 			RE::Actor* best = nullptr;
+			RE::Actor* bestNpc = nullptr;
 			float bestD = 1500.0f;
+			float bestNpcD = 1500.0f;
 			if (const auto pl = RE::ProcessLists::GetSingleton()) {
 				for (auto& h : pl->highActorHandles) {
 					auto actor = h.get();
-					if (!actor || actor.get() == a_player || actor->IsDead() || !actor->Is3DLoaded() || !IsCreature(actor.get())) {
+					if (!actor || actor.get() == a_player || actor->IsDead() || !actor->Is3DLoaded()) {
 						continue;
 					}
 					const float d = actor->GetPosition().GetDistance(a_player->GetPosition());
+					if (!IsCreature(actor.get())) {
+						if (d < bestNpcD) {
+							bestNpcD = d;
+							bestNpc = actor.get();
+						}
+						continue;
+					}
 					if (d < bestD) {
 						bestD = d;
 						best = actor.get();
 					}
 				}
+			}
+			if (!best && bestNpc) {
+				a_how = "nearest NPC";
+				return bestNpc;
 			}
 			a_how = "nearest creature";
 			return best;
@@ -211,6 +234,30 @@ namespace OAA::TestScene
 					}
 				});
 			}).detach();
+		});
+	}
+
+	void LoadSexLabAnimations()
+	{
+		if (!SexLab::IsPPlus()) {
+			SexLab::RefreshAnimations();
+			return;
+		}
+		// P+ only lists the scenes that fit given actors: the player and the partner a start would use
+		SKSE::GetTaskInterface()->AddTask([]() {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (!player) {
+				return;
+			}
+			std::string how;
+			const auto partner = PickPartner(player, how);
+			if (!partner) {
+				SetStatus("no partner to list SexLab P+ scenes for: spawn a creature, or select an actor in the console first");
+				SexLab::RefreshAnimations();
+				return;
+			}
+			SetStatus(std::format("listing SexLab P+ scenes for the player and {} ({})", Describe(partner), how));
+			SexLab::RefreshAnimations({ player->GetHandle(), partner->GetHandle() });
 		});
 	}
 

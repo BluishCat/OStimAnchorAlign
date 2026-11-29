@@ -2,7 +2,7 @@
 
 An SKSE add-on for **OStim Standalone** (7.5+) that corrects scene alignment when the actors
 are taller or shorter than the animation's reference height, **without** rescaling them.
-Since 0.7.0 it also works with **SexLab Framework** 1.6x (experimental, see *SexLab*).
+Since 0.7.0 it also works with **SexLab Framework** 1.6x, and since 0.8.0 with **SexLab P+** 2.x (experimental, see *SexLab*).
 
 What gets aligned depends on what is happening in the current stage, taken from OStim's
 action metadata:
@@ -50,7 +50,8 @@ action metadata:
 - Optional: SKSE Menu Framework, for the in-game settings page (VR: plus ImGui VR Helper)
 - Optional, for creature scenes: OCreatures, with creature skeletons that have genital bones (e.g. BakaFactory Animated Beasts Cocks / MNC)
 - Keep OStim's **"Disable Scaling"** on (this mod is for keeping the height difference).
-- For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE). Keep SexLab's **"Disable Scaling"** on (its default) and **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
+- For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE), or SexLab P+ 2.x with SLSB-converted animation packs. Keep SexLab's **"Disable Scaling"** on (on 1.66 that's the default; on P+ turn it on in the MCM) and, on 1.66, **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
+- SexLab P+ refuses actors shorter than `fMinScale` in `SKSE/Plugins/SexLab.ini` (default 0.88, not in the MCM; the actor's scale times its skeleton scale). If a short character can't start scenes (Papyrus log: `Error Code: -11`), lower it, e.g. to 0.5.
 
 ## Settings
 
@@ -64,7 +65,9 @@ action metadata:
 
 **SexLab (experimental):** SexLab only tags whole animations (Vaginal, Oral, Kissing, Handjob…) and doesn't say who does what in which stage. With `[SexLab] bEnabled = 1` (default) the rules are guessed from the tags and the genders of the positions (`sexlabTags` in `anchors.json`). Each guess is tried for every pair of actors, and only the pairing whose body parts the animation really brings together (within `fContactDistance` at reference height, default 20) is used, per stage. `bHandRules = 0` turns off arm IK for hand tags. No ESP is needed: the plugin reads SexLab's thread scripts directly when SexLab sends its stage events.
 
-**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it (or with the actor selected in the console), and removes it afterwards. For SexLab you can load the registered animations and pick one by name or tag. Useful for checking creature scenes without finding a partner.
+**SexLab P+:** P+ scenes carry role tags per position and stage (`aVaginal` = penetrates, `pVaginal` = is penetrated, `bKissing`, `aOral`/`pOral`, ...), so on P+ the rules come from who does what (`sexlabPositionTags` in `anchors.json`) instead of being guessed; the nearest-contact check still applies. Stages without role tags fall back to the stage's tags. P+ keeps the scene state in its DLL, so the plugin asks for it through Papyrus calls (a frame or two later) and re-checks running scenes every 0.4 s, because P+ announces a new stage before it switches to it.
+
+**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it, and removes it afterwards. The partner is the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. For SexLab you can load the animations (P+: the scenes that fit you and the partner) and pick one by name or tag. Useful for checking creature scenes without finding a partner.
 
 `SKSE/Plugins/OStimAnchorAlign.ini` is re-read on every scene change, so you can edit it in game.
 The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log` (VR: `Documents/My Games/Skyrim VR/SKSE/OStimAnchorAlign.log`).
@@ -80,7 +83,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - **GT-Soft Body / CBPC / SMP physics**: tested. Physics follows the corrected pose.
 - **Fabulous Poser** and other skeleton editors: since 0.5.0 everything runs on the main thread in a fixed order, which should stop jitter and snapping back (untested with Fabulous Poser). The pause hotkey turns all corrections off.
 - **OStim Alignment Heel Fix**: not needed since 0.5.0. Running both would probably correct heels twice; if you keep it, set `bHeelAware = 0` and `bRestoreHeels = 0`.
-- **SexLab** (experimental, since 0.7.0): SexLab Framework 1.66. Rules are guessed from animation tags, so they are less precise than with OStim; stages without fitting tags are left alone. SexLab P+ is not supported yet (its threads work differently). Not tested in game yet.
+- **SexLab** (experimental): SexLab Framework 1.66 since 0.7.0 (rules guessed from animation tags, so less precise than with OStim; stages without fitting tags are left alone; tested in game with Billyy packs), SexLab P+ since 0.8.0 (rules from position role tags; tested in game with P+ 2.18.1 and Billyy 10.4 SLSB conversions, 2-actor human scenes; 3P and creature scenes on P+ are untested). On P+, mods that replace `sslActorAlias.pex` with an SLSO build break P+'s scene start.
 - Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b; reported working on 1.7.104 by a user. Not tested: SE 1.5.97, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
 - **Skyrim VR (experimental, since 0.6.1)**: the same DLL works on VR 1.4.15 with OStim Standalone VR. Confirmed: it loads and runs every frame on the main thread, and a first in-game test by a user looks right. Keep OStim's **Disable Scaling ON** in VR too, or OStim rescales the actors anyway. The in-game menu works in VR with SKSE Menu Framework (which needs ImGui VR Helper there). Still little tested, especially scenes with the player. Reports (log + stage name) are very welcome.
 
@@ -95,6 +98,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.8.0**: SexLab P+ 2.x support (experimental): role rules from P+ position tags (`sexlabPositionTags` in `anchors.json`), stage-tag fallback, stage re-check every 0.4 s, P+ scene list and start in the test scene; test-scene partner can also be the actor under the crosshair or the nearest NPC
 - **0.7.2**: mouth rules (kissing, blowjob, cunnilingus, ...) are aligned at the mouth instead of the head bone at the neck, which fixes kisses drifting apart in some stages; nipple sucking/licking is aligned at the breast instead of the spine, which removes the gap between mouth and breast with a smaller partner
 - **0.7.0**: SexLab Framework support (experimental): rules guessed from animation tags and position genders, nearest-contact selection per stage (each body part in at most one rule), `[SexLab]` settings and menu section, SexLab test scene with an animation picker
 

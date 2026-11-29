@@ -326,14 +326,14 @@ namespace OAA::UI
 				if (Button(L("Remove spawned", "出したものを消す", "testclean").c_str())) {
 					TestScene::Cleanup();
 				}
-				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the creature spawned last, else the nearest creature.",
-					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」の順に選びます。");
+				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC.",
+					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「照準の先のアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」→「近くのNPC」の順に選びます。");
 				if (SexLab::IsConnected()) {
 					static char filter[64] = "";
 					static std::vector<SexLab::AnimInfo> anims;
 					static bool requested = false;
 					if (Button(L("Load SexLab animations", "SexLabのアニメ一覧を読み込む", "slanimload").c_str())) {
-						SexLab::RefreshAnimations();
+						TestScene::LoadSexLabAnimations();
 						anims.clear();
 						requested = true;
 					}
@@ -350,9 +350,11 @@ namespace OAA::UI
 						return s;
 					};
 					const std::string randomLabel = T("(random: SexLab picks)", "（ランダム：SexLabが選ぶ）");
-					if (BeginCombo(L("Animation", "アニメ", "slanimpick").c_str(), slAnim.empty() ? randomLabel.c_str() : slAnim.c_str())) {
+					static std::string slAnimLabel;  // display name of slAnim (P+: slAnim is the scene id)
+					if (BeginCombo(L("Animation", "アニメ", "slanimpick").c_str(), slAnim.empty() ? randomLabel.c_str() : slAnimLabel.c_str())) {
 						if (Selectable(randomLabel.c_str(), slAnim.empty())) {
 							slAnim.clear();
+							slAnimLabel.clear();
 						}
 						int shown = 0;
 						for (const auto& a : anims) {
@@ -366,9 +368,11 @@ namespace OAA::UI
 								TextDisabled("%s", T("... (narrow the filter)", "…（絞り込んでください）"));
 								break;
 							}
-							const auto label = std::format("{}{}##{}", a.creature ? "[C] " : "", a.name, a.name);
-							if (Selectable(label.c_str(), slAnim == a.name)) {
-								slAnim = a.name;
+							const auto& key = a.id.empty() ? a.name : a.id;
+							const auto label = std::format("{}{}##{}", a.creature ? "[C] " : "", a.name, key);
+							if (Selectable(label.c_str(), slAnim == key)) {
+								slAnim = key;
+								slAnimLabel = a.name;
 							}
 							if (IsItemHovered() && !a.tags.empty()) {
 								SetTooltip("%s", a.tags.c_str());

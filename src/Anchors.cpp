@@ -166,6 +166,22 @@ namespace OAA
 				{ "fisting", { "vaginalfisting" } },
 				{ "breastfeeding", { "suckingnipple" } },
 			};
+			// SexLab P+ position tags (SexLabThread.psc interaction types): a* = this position
+			// does it, p* = it is done to this position, b* = both
+			a.sexlabPositionTags = {
+				{ "avaginal", "pvaginal", { "vaginalsex" } },
+				{ "aanal", "panal", { "analsex" } },
+				{ "aoral", "poral", { "blowjob", "vulvaleating", "anallicking" } },
+				{ "adeepthroat", "pdeepthroat", { "deepthroating" } },
+				{ "alickingshaft", "plickingshaft", { "penilelicking" } },
+				{ "bkissing", "bkissing", { "kissing" } },
+				{ "aboobjob", "pboobjob", { "boobjob" } },
+				{ "afootjob", "pfootjob", { "footjob" } },
+				{ "ahandjob", "phandjob", { "handjob" } },
+				{ "agrinding", "pgrinding", { "tribbing", "grindingthigh" } },
+				{ "pgrinding", "agrinding", { "buttjob" } },
+				{ "", "pstimulation", { "vaginalfingering", "analfingering" } },
+			};
 			return a;
 		}
 
@@ -233,6 +249,7 @@ namespace OAA
 				a.actions.clear();
 				a.handActions.clear();
 				a.sexlabTags.clear();
+				a.sexlabPositionTags.clear();
 			}
 
 			if (auto it = j.find("handTargets"); it != j.end() && it->is_object()) {
@@ -285,6 +302,32 @@ namespace OAA
 						a.sexlabTags.erase(key);  // "tag": null / [] disables a default tag
 					} else {
 						a.sexlabTags[key] = std::move(ids);
+					}
+				}
+			}
+
+			if (auto it = j.find("sexlabPositionTags"); it != j.end() && it->is_array()) {
+				a.sexlabPositionTags.clear();  // the list replaces the built-in one
+				for (auto& r : *it) {
+					if (!r.is_object()) {
+						continue;
+					}
+					Anchors::PositionTagRule rule;
+					rule.actorTag = Lower(r.value("actor", ""s));
+					rule.targetTag = Lower(r.value("target", ""s));
+					if (auto ids = r.find("actions"); ids != r.end()) {
+						if (ids->is_string()) {
+							rule.actions.push_back(Lower(ids->get<std::string>()));
+						} else if (ids->is_array()) {
+							for (auto& id : *ids) {
+								if (id.is_string() && !id.get<std::string>().empty()) {
+									rule.actions.push_back(Lower(id.get<std::string>()));
+								}
+							}
+						}
+					}
+					if ((!rule.actorTag.empty() || !rule.targetTag.empty()) && !rule.actions.empty()) {
+						a.sexlabPositionTags.push_back(std::move(rule));
 					}
 				}
 			}
@@ -343,8 +386,20 @@ namespace OAA
 		}
 		std::erase_if(a.sexlabTags, [](const auto& kv) { return kv.second.empty(); });
 
-		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets, {} SexLab tags",
-			a.bones.size(), a.actions.size(), a.handTargets.size(), a.handActions.size(), a.creatureBones.size(), a.creatureHandTargets.size(), a.sexlabTags.size());
+		for (auto& rule : a.sexlabPositionTags) {
+			std::erase_if(rule.actions, [&](const std::string& id) {
+				const bool ok = a.actions.contains(id) || a.handActions.contains(id);
+				if (!ok) {
+					logger::warn("SexLab position tag '{}' -> '{}' maps to unknown action '{}', ignored", rule.actorTag, rule.targetTag, id);
+				}
+				return !ok;
+			});
+		}
+		std::erase_if(a.sexlabPositionTags, [](const auto& r) { return r.actions.empty(); });
+
+		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets, {} SexLab tags, {} SexLab position tag rules",
+			a.bones.size(), a.actions.size(), a.handTargets.size(), a.handActions.size(), a.creatureBones.size(), a.creatureHandTargets.size(), a.sexlabTags.size(),
+			a.sexlabPositionTags.size());
 		return a;
 	}
 }

@@ -37,6 +37,18 @@ namespace OAA
 		// gets these as candidates and the nearest one (at reference height) is used.
 		std::unordered_map<std::string, std::vector<std::string>> sexlabTags;
 
+		// SexLab P+: per-stage position tags give roles ("aVaginal" = this position's penis
+		// penetrates, "pVaginal" = this position is penetrated). A position with actorTag is the
+		// actor of the actions, a position with targetTag the target; an empty tag means any
+		// other position. Candidates of one rule and actor position form a group (nearest wins).
+		struct PositionTagRule
+		{
+			std::string actorTag;   // lower case
+			std::string targetTag;  // lower case
+			std::vector<std::string> actions;
+		};
+		std::vector<PositionTagRule> sexlabPositionTags;
+
 		// Loads Data/SKSE/Plugins/OStimAnchorAlign/anchors.json; falls back to built-in defaults.
 		static Anchors Load();
 	};

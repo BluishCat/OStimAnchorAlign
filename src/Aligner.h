@@ -27,6 +27,10 @@ namespace OAA
 		// anchors.json "sexlabTags"
 		std::vector<std::string> tags;
 		std::vector<int32_t> genders;
+		// SexLab P+: tags of each position in the current stage (lower case), which carry roles
+		// (aVaginal / pVaginal ...); expanded via anchors.json "sexlabPositionTags" first, the
+		// stage / scene tags above are the fallback
+		std::vector<std::vector<std::string>> positionTags;
 	};
 
 	class Aligner
