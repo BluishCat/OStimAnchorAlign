@@ -182,6 +182,11 @@ namespace OAA
 				{ "pgrinding", "agrinding", { "buttjob" } },
 				{ "", "pstimulation", { "vaginalfingering", "analfingering" } },
 			};
+			// walls and wardrobes: the actors stand on the floor next to them, nothing to rest on
+			a.furniture = {
+				{ "default", { true, true } },
+				{ "wall", { true, false } },
+			};
 			return a;
 		}
 
@@ -332,6 +337,26 @@ namespace OAA
 				}
 			}
 
+			if (auto it = j.find("furniture"); it != j.end() && it->is_object()) {
+				for (auto& [id, p] : it->items()) {
+					const auto key = Lower(id);
+					if (p.is_null()) {
+						a.furniture.erase(key);
+						continue;
+					}
+					if (p.is_boolean()) {
+						a.furniture[key] = { p.get<bool>(), p.get<bool>() };
+						continue;
+					}
+					if (!p.is_object()) {
+						continue;
+					}
+					auto& f = a.furniture[key];
+					f.enabled = p.value("enabled", f.enabled);
+					f.probe = p.value("probe", f.probe);
+				}
+			}
+
 			if (auto it = j.find("actions"); it != j.end() && it->is_object()) {
 				for (auto& [id, rule] : it->items()) {
 					const auto key = Lower(id);
@@ -397,9 +422,31 @@ namespace OAA
 		}
 		std::erase_if(a.sexlabPositionTags, [](const auto& r) { return r.actions.empty(); });
 
-		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets, {} SexLab tags, {} SexLab position tag rules",
+		logger::info("anchors.json loaded: {} anchors, {} actions, {} hand targets, {} hand actions, {} creature anchors, {} creature hand targets, {} SexLab tags, {} SexLab position tag rules, {} furniture types",
 			a.bones.size(), a.actions.size(), a.handTargets.size(), a.handActions.size(), a.creatureBones.size(), a.creatureHandTargets.size(), a.sexlabTags.size(),
-			a.sexlabPositionTags.size());
+			a.sexlabPositionTags.size(), a.furniture.size());
 		return a;
+	}
+
+	Anchors::FurniturePolicy Anchors::FurnitureFor(const std::vector<std::string>& a_typeChain, std::string* a_matched) const
+	{
+		for (const auto& id : a_typeChain) {
+			if (auto it = furniture.find(id); it != furniture.end()) {
+				if (a_matched) {
+					*a_matched = id;
+				}
+				return it->second;
+			}
+		}
+		if (auto it = furniture.find("default"); it != furniture.end()) {
+			if (a_matched) {
+				*a_matched = "default";
+			}
+			return it->second;
+		}
+		if (a_matched) {
+			*a_matched = "(built-in)";
+		}
+		return {};
 	}
 }

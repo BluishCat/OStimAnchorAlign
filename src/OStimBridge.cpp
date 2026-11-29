@@ -3,16 +3,42 @@
 #include "Aligner.h"
 
 #include "OStim/PluginInterface/InterfaceExchangeMessage.h"
+#include "OStim/PluginInterface/Furniture/FurnitureInterface.h"
 #include "OStim/PluginInterface/Threading/ThreadInterface.h"
 
 namespace OAA::Bridge
 {
 	namespace
 	{
+		uint32_t g_threadVersion = 0;
+		OStim::FurnitureInterface* g_furniture = nullptr;
+
+		std::string LowerStr(const char* a_s)
+		{
+			std::string s = a_s ? a_s : "";
+			std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return s;
+		}
+
 		SceneSnapshot Snapshot(OStim::Thread* a_thread)
 		{
 			SceneSnapshot snap;
 			snap.threadID = a_thread->getThreadID();
+
+			// furniture (thread ABI 3): the type and its super types, most specific first
+			if (g_threadVersion >= 3) {
+				int guard = 0;
+				for (auto type = a_thread->getFurnitureType(); type && guard < 8; type = type->getSuperType(), ++guard) {
+					auto id = LowerStr(type->getID());
+					if (id.empty() || id == "none" || std::ranges::find(snap.furnitureTypes, id) != snap.furnitureTypes.end()) {
+						break;
+					}
+					snap.furnitureTypes.push_back(std::move(id));
+				}
+				if (auto obj = static_cast<RE::TESObjectREFR*>(a_thread->getFurnitureObject())) {
+					snap.furniture = obj->GetHandle();
+				}
+			}
 
 			const uint32_t actorCount = a_thread->getActorCount();
 			for (uint32_t i = 0; i < actorCount; ++i) {
@@ -113,6 +139,16 @@ namespace OAA::Bridge
 			return false;
 		}
 		logger::info("OStim thread interface version {:08X}", threads->getVersion());
+		g_threadVersion = threads->getVersion();
+		if (g_threadVersion < 3) {
+			logger::info("this OStim version doesn't report furniture: furniture scenes are handled like floor scenes");
+		}
+		if (auto f = static_cast<OStim::FurnitureInterface*>(map->queryInterface(OStim::FurnitureInterface::NAME))) {
+			logger::info("OStim furniture interface version {:08X}", f->getVersion());
+			if (f->getVersion() >= 0x07050010) {
+				g_furniture = f;
+			}
+		}
 
 		g_threads = threads;
 		threads->registerNodeChangedListener(&g_nodeChanged);
@@ -134,6 +170,34 @@ namespace OAA::Bridge
 		}
 		return builder->start();
 	}
+
+	int32_t StartSceneOn(std::vector<RE::Actor*> a_actors, RE::TESObjectREFR* a_furniture)
+	{
+		if (!g_threads || g_threads->getVersion() < 2) {
+			logger::error("OStim's thread interface can't start scenes (version too old)");
+			return -1;
+		}
+		std::vector<void*> actors(a_actors.begin(), a_actors.end());
+		auto builder = g_threads->createThreadBuilder(static_cast<uint32_t>(actors.size()), actors.data());
+		if (!builder) {
+			return -1;
+		}
+		if (a_furniture) {
+			builder->setFurniture(a_furniture);
+		}
+		return builder->start();
+	}
+
+	std::string FurnitureTypeOf(RE::TESObjectREFR* a_ref)
+	{
+		if (!g_furniture || !a_ref) {
+			return {};
+		}
+		auto type = g_furniture->getType(static_cast<void*>(a_ref));
+		return type && type->getID() ? LowerStr(type->getID()) : std::string{};
+	}
+
+	bool CanTypeFurniture() { return g_furniture != nullptr; }
 
 	bool IsConnected() { return g_threads != nullptr; }
 

@@ -237,6 +237,78 @@ namespace OAA::TestScene
 		});
 	}
 
+	void StartOnFurniture()
+	{
+		SKSE::GetTaskInterface()->AddTask([]() {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (!player) {
+				return;
+			}
+			auto isFurniture = [](RE::TESObjectREFR* a_ref) {
+				const auto base = a_ref ? a_ref->GetBaseObject() : nullptr;
+				return base && base->Is(RE::FormType::Furniture) && !a_ref->IsDisabled() && a_ref->Is3DLoaded();
+			};
+			RE::TESObjectREFR* furniture = nullptr;
+			std::string how;
+			if (const auto pick = RE::CrosshairPickData::GetSingleton()) {
+				if (auto ref = pick->GetActiveTarget().get(); ref && isFurniture(ref.get())) {
+					furniture = ref.get();
+					how = "crosshair";
+				}
+			}
+			if (!furniture) {
+				// the nearest furniture OStim knows a type for (bed, chair, table ...)
+				float best = 1e9f;
+				if (const auto tes = RE::TES::GetSingleton()) {
+					tes->ForEachReferenceInRange(player, 800.0f, [&](RE::TESObjectREFR* a_ref) {
+						if (isFurniture(a_ref) && (!Bridge::CanTypeFurniture() || !Bridge::FurnitureTypeOf(a_ref).empty())) {
+							if (const float d = a_ref->GetPosition().GetDistance(player->GetPosition()); d < best) {
+								best = d;
+								furniture = a_ref;
+							}
+						}
+						return RE::BSContainer::ForEachResult::kContinue;
+					});
+				}
+				how = "nearest";
+			}
+			if (!furniture) {
+				SetStatus("no furniture found: look at a bed / chair / table (or stand within ~10 m of one)");
+				return;
+			}
+			std::string partnerHow;
+			auto partner = PickPartner(player, partnerHow);
+			if (!partner) {
+				SetStatus("no partner: select an actor in the console first");
+				return;
+			}
+			if (IsCreature(partner)) {
+				Pacify(partner);
+			}
+			const auto type = Bridge::FurnitureTypeOf(furniture);
+			const auto base = furniture->GetBaseObject();
+			const auto what = std::format("{:08X} '{}' ({}, type '{}')", furniture->GetFormID(), base && base->GetName() ? base->GetName() : "", how,
+				type.empty() ? "?"s : type);
+			const int32_t id = Bridge::StartSceneOn({ partner, player }, furniture);
+			const auto who = std::format("{} ({}) on {}", Describe(partner), partnerHow, what);
+			if (id < 0) {
+				SetStatus(std::format("OStim refused to start a scene with {}", who));
+				return;
+			}
+			SetStatus(std::format("start requested: thread {} with {}", id, who));
+			std::thread([id, who]() {
+				std::this_thread::sleep_for(std::chrono::seconds(6));
+				SKSE::GetTaskInterface()->AddTask([id, who]() {
+					if (Bridge::IsThreadRunning(id)) {
+						SetStatus(std::format("thread {} running with {}", id, who));
+					} else {
+						SetStatus(std::format("OStim did not start the scene with {} (see OStim.log)", who));
+					}
+				});
+			}).detach();
+		});
+	}
+
 	void LoadSexLabAnimations()
 	{
 		if (!SexLab::IsPPlus()) {

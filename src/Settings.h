@@ -58,6 +58,12 @@ namespace OAA
 		bool sexlab = true;          // align SexLab scenes (rules guessed from the animation tags)
 		bool sexlabHands = true;     // ... including arm IK for hand tags (handjob, fingering)
 		float contactDistance = 20.0f;  // candidate rules only apply when their parts are this close at reference height
+		bool furniture = true;          // align OStim scenes on furniture (beds, chairs, tables ...)
+		int surfaceProbe = 1;           // measure the surface under the body: 0 = never, 1 = furniture scenes, 2 = every scene
+		float restHeight = 14.0f;       // pelvis/chest this close (x scale) above a raised surface = sitting/lying on it
+		float bodyClearance = 6.0f;     // pelvis/chest bone at least this far (x scale) above the surface, or the body is lifted
+		float kneeClearance = 3.0f;     // ... knee bone of a kneeling actor
+		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
 		bool verbose = false;
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none

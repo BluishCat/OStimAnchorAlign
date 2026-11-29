@@ -31,6 +31,10 @@ namespace OAA
 		// (aVaginal / pVaginal ...); expanded via anchors.json "sexlabPositionTags" first, the
 		// stage / scene tags above are the fallback
 		std::vector<std::vector<std::string>> positionTags;
+
+		// OStim furniture: type id, then its super types (lower case); empty = no furniture
+		std::vector<std::string> furnitureTypes;
+		RE::ObjectRefHandle furniture;
 	};
 
 	class Aligner
@@ -124,6 +128,15 @@ namespace OAA
 			bool lying = false;          // pelvis or chest on the floor
 			bool lyingLatch = false;
 			float kneelRiseMax = 0.0f;   // how far the hips can rise before the thighs are upright
+			// surface probe (collision under the bones): world z of the surface under each of
+			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window
+			std::array<float, 6> surface{};
+			std::array<std::string, 6> surfaceRef{};  // what was hit (log)
+			bool probed = false;
+			bool seated = false;         // resting on a raised surface (chair, bed, table); counted as lying
+			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
+			std::string heights;         // classification inputs relative to the scene base (log)
+			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
 			std::array<ArmState, 2> arms;
 			SpineState spine;
 			std::unordered_map<std::string, std::vector<RE::NiPointer<RE::NiAVObject>>> targetCache;
@@ -164,6 +177,11 @@ namespace OAA
 			std::string failReason;
 			std::string picked;  // candidate rules in use (SexLab tags), for the log
 			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
+			std::vector<std::string> furnitureTypes;  // OStim furniture type chain, empty = none
+			std::string furnitureMatched;              // anchors.json entry used (log)
+			Anchors::FurniturePolicy furniturePolicy;
+			RE::ObjectRefHandle furniture;
+			uint32_t probeFrame = 0;
 		};
 
 		Aligner() = default;
@@ -172,6 +190,7 @@ namespace OAA
 		static RE::NiAVObject* FindBone(ActorState& a_actor, const std::string& a_anchor, const Anchors& a_anchors);
 		static bool IsCreature(RE::Actor* a_actor, const Anchors& a_anchors, std::string& a_race);
 		void Restore(ActorState& a_actor);
+		void ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise);
 		void UpdateArms(ThreadState& a_state, float a_delta);
 		static void ReleaseArm(ArmState& a_arm);
 		static void ReleaseSpine(SpineState& a_spine);

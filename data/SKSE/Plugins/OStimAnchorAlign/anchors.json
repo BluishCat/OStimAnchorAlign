@@ -29,9 +29,17 @@
 //            target; an empty tag means any other position. The nearest-contact check above
 //            still applies. If the list is present it replaces the built-in one. Stages without
 //            matching role tags fall back to "sexlabTags" with the stage's tags.
+// "furniture": OStim furniture type id (see SKSE/Plugins/OStim/furniture types) -> "enabled" (align
+//            scenes on it at all) and "probe" (measure the seat / bed / table top under the body: actors
+//            resting on it are not pushed into it, bodies sunk into it are lifted out; see [Furniture]
+//            in the INI). A type without an entry uses its super type's (doublebed -> bed), then "default".
 // "replaceDefaults": true drops the built-in action, hand action and SexLab tag lists, so only the ones below apply.
 {
   "replaceDefaults": false,
+  "furniture": {
+    "default": { "enabled": true, "probe": true },
+    "wall": { "enabled": true, "probe": false }
+  },
   "bones": {
     "pelvis": ["NPC Pelvis [Pelv]"],
     "penis": ["NPC Genitals01 [Gen01]", "NPC Pelvis [Pelv]"],

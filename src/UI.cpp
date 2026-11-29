@@ -284,6 +284,27 @@ namespace OAA::UI
 			}
 			EndDisabled();
 
+			SeparatorText(T("Furniture", "家具"));
+			Check("Align furniture scenes", "家具のシーンも補正する", "furniture", &g_cfg.furniture);
+			Help("OStim scenes on beds, chairs, benches, tables and walls. Per furniture type settings are in anchors.json (\"furniture\").",
+				"ベッド・椅子・ベンチ・テーブル・壁などを使うOStimのシーンです。家具の種類ごとの設定は anchors.json の \"furniture\" にあります。");
+			BeginDisabled(!g_cfg.furniture);
+			EnumCombo("Measure the surface", "面の高さを測る", "probe", &g_cfg.surfaceProbe,
+				{ { "Off", "測らない" }, { "Furniture scenes", "家具のシーンで" }, { "Every scene (experimental)", "すべてのシーンで（試験的）" } });
+			Help("Finds the seat, bed or table top under the body with the game's collision. Actors sitting or lying on it are not pushed down into it, and bodies that sank into it are lifted out.",
+				"体の下にある座面・ベッド・天板の高さを、ゲームの当たり判定で調べます。その上に座っている・寝ている人を押し下げないようにし、沈み込んだ体は持ち上げます。");
+			BeginDisabled(g_cfg.surfaceProbe == 0);
+			Slider("Max lift", "持ち上げる量の上限", "maxlift", &g_cfg.maxLift, 0.0f, 40.0f, "%.0f");
+			if (CollapsingHeader(L("Advanced", "詳細", "advfurn").c_str())) {
+				Slider("Resting: pelvis/chest above the surface", "座っている判定：面から骨盤・胸までの高さ", "rest", &g_cfg.restHeight, 0.0f, 40.0f, "%.0f");
+				Slider("Body clearance", "体と面の間隔", "bodyclear", &g_cfg.bodyClearance, 0.0f, 20.0f, "%.1f");
+				Help("A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.",
+					"骨盤・胸のボーンと下の面がこれより近いと、沈み込んでいるとみなして持ち上げます。大きくすると、早めに持ち上げます。");
+				Slider("Knee clearance", "膝と面の間隔", "kneeclear", &g_cfg.kneeClearance, 0.0f, 20.0f, "%.1f");
+			}
+			EndDisabled();
+			EndDisabled();
+
 			if (SexLab::IsConnected()) {
 				SeparatorText("SexLab");
 				Check("Align SexLab scenes", "SexLabのシーンも補正する", "sexlab", &g_cfg.sexlab);
@@ -314,6 +335,10 @@ namespace OAA::UI
 					if (Button(L("Start scene", "シーン開始", "teststart").c_str())) {
 						TestScene::Start(TestScene::Framework::kOStim);
 					}
+					SameLine();
+					if (Button(L("Start on furniture", "家具でシーン開始", "teststartfurn").c_str())) {
+						TestScene::StartOnFurniture();
+					}
 				}
 				static std::string slAnim;  // picked SexLab animation (empty = random)
 				if (SexLab::IsConnected()) {
@@ -326,8 +351,8 @@ namespace OAA::UI
 				if (Button(L("Remove spawned", "出したものを消す", "testclean").c_str())) {
 					TestScene::Cleanup();
 				}
-				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC.",
-					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「照準の先のアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」→「近くのNPC」の順に選びます。");
+				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. Furniture: the one under the crosshair, else the nearest within ~10 m (select the partner in the console first, then look at the furniture).",
+					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「照準の先のアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」→「近くのNPC」の順に選びます。家具は「照準の先の家具」→「10mほど以内でいちばん近い家具」の順です（相手をコンソールで選んでから、家具を見てください）。");
 				if (SexLab::IsConnected()) {
 					static char filter[64] = "";
 					static std::vector<SexLab::AnimInfo> anims;

@@ -90,6 +90,12 @@ namespace OAA
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
 		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
 		s.contactDistance = std::clamp(ReadFloat(L"SexLab", L"fContactDistance", s.contactDistance), 1.0f, 200.0f);
+		s.furniture = ReadInt(L"Furniture", L"bEnabled", 1) != 0;
+		s.surfaceProbe = std::clamp(ReadInt(L"Furniture", L"iSurfaceProbe", 1), 0, 2);
+		s.restHeight = std::clamp(ReadFloat(L"Furniture", L"fRestHeight", s.restHeight), 0.0f, 60.0f);
+		s.bodyClearance = std::clamp(ReadFloat(L"Furniture", L"fBodyClearance", s.bodyClearance), 0.0f, 30.0f);
+		s.kneeClearance = std::clamp(ReadFloat(L"Furniture", L"fKneeClearance", s.kneeClearance), 0.0f, 30.0f);
+		s.maxLift = std::clamp(ReadFloat(L"Furniture", L"fMaxLift", s.maxLift), 0.0f, 60.0f);
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
 		return s;
@@ -162,6 +168,12 @@ namespace OAA
 		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);
 		WriteInt(L"SexLab", L"bHandRules", sexlabHands ? 1 : 0);
 		WriteFloat(L"SexLab", L"fContactDistance", contactDistance);
+		WriteInt(L"Furniture", L"bEnabled", furniture ? 1 : 0);
+		WriteInt(L"Furniture", L"iSurfaceProbe", surfaceProbe);
+		WriteFloat(L"Furniture", L"fRestHeight", restHeight);
+		WriteFloat(L"Furniture", L"fBodyClearance", bodyClearance);
+		WriteFloat(L"Furniture", L"fKneeClearance", kneeClearance);
+		WriteFloat(L"Furniture", L"fMaxLift", maxLift);
 		WriteInt(L"Debug", L"bVerboseLog", verbose ? 1 : 0);
 		WriteInt(L"Debug", L"iUpdateHook", updateHook);
 	}

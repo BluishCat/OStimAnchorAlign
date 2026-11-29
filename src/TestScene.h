@@ -26,6 +26,8 @@ namespace OAA::TestScene
 	// a_animation: SexLab only; 1.6x = exact registered animation name, P+ = scene id;
 	// empty = SexLab picks
 	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
+	// OStim scene with the partner on the furniture under the crosshair (else the nearest one)
+	void StartOnFurniture();
 	// reads the SexLab animations for the picker (P+: the scenes that fit the player and the
 	// partner Start would use); SexLab::Animations() has them a few frames later
 	void LoadSexLabAnimations();

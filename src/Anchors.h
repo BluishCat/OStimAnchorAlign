@@ -49,6 +49,18 @@ namespace OAA
 		};
 		std::vector<PositionTagRule> sexlabPositionTags;
 
+		// OStim furniture types (lower-case ids; a type without an entry uses its super type's,
+		// then "default"): enabled = align scenes on this furniture at all, probe = measure the
+		// furniture surface under the body (classification + lifting sunk bodies out)
+		struct FurniturePolicy
+		{
+			bool enabled = true;
+			bool probe = true;
+		};
+		std::unordered_map<std::string, FurniturePolicy> furniture;
+		// first entry of the type chain (type, super type, ...) that has a policy, else "default"
+		FurniturePolicy FurnitureFor(const std::vector<std::string>& a_typeChain, std::string* a_matched = nullptr) const;
+
 		// Loads Data/SKSE/Plugins/OStimAnchorAlign/anchors.json; falls back to built-in defaults.
 		static Anchors Load();
 	};

@@ -35,6 +35,11 @@ action metadata:
 - In lift/carry scenes, only the lifted actor is moved vertically.
 - A kneeling actor (incl. sitting on heels) that is too low raises the hips by straightening the thighs;
   knees and feet stay planted. Actors lying on the floor are never moved vertically.
+- **Furniture** (since 0.9.0, `[Furniture]`): OStim's furniture type (bed, chair, bench, table, wall ...) is read, and the
+  surface under the body is measured with the game's collision (straight down from the feet, knees, pelvis and chest; actors,
+  loose objects and things above the body are ignored). An actor whose pelvis rests on a raised surface counts as sitting/lying:
+  not moved down, no knee bending. A pelvis/chest (lying) or knees (kneeling) that sank into the surface are lifted out, up to
+  `fMaxLift`. Per type settings are `furniture` in `anchors.json` (walls are not measured).
 - **Arm IK** (`[ArmIK]`): touching hands (groping breasts/butt, stroking the head, holding, fingering,
   handjob, ...) are bent so the palm reaches the partner's body part the way it would at reference
   height. The hand keeps its animated angle; the elbow swivels and the upper body leans a little to
@@ -67,7 +72,7 @@ action metadata:
 
 **SexLab P+:** P+ scenes carry role tags per position and stage (`aVaginal` = penetrates, `pVaginal` = is penetrated, `bKissing`, `aOral`/`pOral`, ...), so on P+ the rules come from who does what (`sexlabPositionTags` in `anchors.json`) instead of being guessed; the nearest-contact check still applies. Stages without role tags fall back to the stage's tags. P+ keeps the scene state in its DLL, so the plugin asks for it through Papyrus calls (a frame or two later) and re-checks running scenes every 0.4 s, because P+ announces a new stage before it switches to it.
 
-**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it, and removes it afterwards. The partner is the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. For SexLab you can load the animations (P+: the scenes that fit you and the partner) and pick one by name or tag. Useful for checking creature scenes without finding a partner.
+**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it, and removes it afterwards. *Start on furniture* starts the OStim scene on the furniture under the crosshair (else the nearest one within ~10 m). The partner is the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. For SexLab you can load the animations (P+: the scenes that fit you and the partner) and pick one by name or tag. Useful for checking creature scenes without finding a partner.
 
 `SKSE/Plugins/OStimAnchorAlign.ini` is re-read on every scene change, so you can edit it in game.
 The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log` (VR: `Documents/My Games/Skyrim VR/SKSE/OStimAnchorAlign.log`).
@@ -90,6 +95,9 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 ## Limits
 
 - Arms that can't reach stop fully extended. Fingers keep their animated shape.
+- Furniture: only bones are moved, so thighs or arms can still clip into armrests or headboards a little, and furniture whose
+  collision differs a lot from its mesh can still look off. A seat placed under a table can't be fixed (lifting would push the
+  body into the table top). Tested with vanilla beds, chairs, benches and wardrobes (walls); tables and modded furniture are untested.
 - With several conflicting rules the result is a weighted compromise.
 - If you already hand-aligned a scene for a given height combination in OStim's alignment menu,
   the corrections add up. Reset that alignment, or lower `fStrength`.
@@ -98,6 +106,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.9.0**: furniture scenes (OStim): beds, chairs, benches, tables and walls are recognized and the surface under the body is measured with the game's collision; actors sitting or lying on a seat / bed / table are no longer pushed into it or knee-bent, sunk bodies and knees are lifted out; `[Furniture]` settings and menu section, per-type settings in `anchors.json` (`furniture`), *Start on furniture* in the test scene
 - **0.8.0**: SexLab P+ 2.x support (experimental): role rules from P+ position tags (`sexlabPositionTags` in `anchors.json`), stage-tag fallback, stage re-check every 0.4 s, P+ scene list and start in the test scene; test-scene partner can also be the actor under the crosshair or the nearest NPC
 - **0.7.2**: mouth rules (kissing, blowjob, cunnilingus, ...) are aligned at the mouth instead of the head bone at the neck, which fixes kisses drifting apart in some stages; nipple sucking/licking is aligned at the breast instead of the spine, which removes the gap between mouth and breast with a smaller partner
 - **0.7.0**: SexLab Framework support (experimental): rules guessed from animation tags and position genders, nearest-contact selection per stage (each body part in at most one rule), `[SexLab]` settings and menu section, SexLab test scene with an animation picker

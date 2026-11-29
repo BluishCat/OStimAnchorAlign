@@ -13,6 +13,101 @@ namespace OAA
 		const RE::BSFixedString kThighL{ "NPC L Thigh [LThg]" };
 		const RE::BSFixedString kPelvis{ "NPC Pelvis [Pelv]" };
 		const RE::BSFixedString kSpine2{ "NPC Spine2 [Spn2]" };
+		// probed bones: kSupportBones (0-3), then pelvis (4) and chest (5)
+		constexpr size_t kProbePelvis = 4, kProbeChest = 5;
+
+		bool IsBodyLayer(RE::COL_LAYER a_layer)
+		{
+			using L = RE::COL_LAYER;
+			return a_layer == L::kBiped || a_layer == L::kCharController || a_layer == L::kDeadBip || a_layer == L::kBipedNoCC;
+		}
+
+		// loose objects (plates, cups, weapons, debris) are nothing to sit, lie or kneel on
+		bool IsLooseLayer(RE::COL_LAYER a_layer)
+		{
+			using L = RE::COL_LAYER;
+			return a_layer == L::kClutter || a_layer == L::kWeapon || a_layer == L::kDebrisSmall || a_layer == L::kDebrisLarge ||
+			       a_layer == L::kTransparentSmall || a_layer == L::kTransparentSmallAnim || a_layer == L::kTrigger;
+		}
+
+		struct RayHit
+		{
+			float z = std::numeric_limits<float>::quiet_NaN();
+			const RE::hkpCollidable* collidable = nullptr;
+			RE::TESObjectREFR* ref = nullptr;
+			bool ignored = false;  // an actor or a loose object
+		};
+
+		// first collision on the vertical segment a_from.z -> a_toZ (either direction)
+		RayHit CastZ(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_toZ)
+		{
+			constexpr float kHavok = 0.0142875f;  // game units -> havok units
+			RayHit hit;
+			RE::bhkPickData pick{};
+			pick.rayInput.from = RE::hkVector4(a_from * kHavok);
+			pick.rayInput.to = RE::hkVector4(RE::NiPoint3{ a_from.x, a_from.y, a_toZ } * kHavok);
+			pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+			{
+				RE::BSReadLockGuard guard(a_world->worldLock);
+				a_world->PickObject(pick);
+			}
+			if (!pick.rayOutput.HasHit() || pick.rayOutput.hitFraction >= 1.0f) {
+				return hit;
+			}
+			hit.z = a_from.z + (a_toZ - a_from.z) * pick.rayOutput.hitFraction;
+			hit.collidable = pick.rayOutput.rootCollidable;
+			hit.ref = RE::TESHavokUtilities::FindCollidableRef(*hit.collidable);
+			const auto layer = hit.collidable->GetCollisionLayer();
+			hit.ignored = IsBodyLayer(layer) || IsLooseLayer(layer) || (hit.ref && hit.ref->Is(RE::FormType::ActorCharacter));
+			return hit;
+		}
+
+		// World z of the surface the bone at a_boneZ rests on (or sank into): the first collision
+		// straight below a_from (which starts a_up above the bone) that is not an actor or a loose
+		// object and not an overhang (a table top, beam or shelf the bone is under). NaN = nothing.
+		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what)
+		{
+			const float endZ = a_from.z - a_depth;
+			RE::NiPoint3 from = a_from;
+			for (int tries = 0; tries < 6 && from.z > endZ; ++tries) {
+				const auto hit = CastZ(a_world, from, endZ);
+				if (std::isnan(hit.z)) {
+					return hit.z;
+				}
+				if (hit.ignored) {
+					from.z = hit.z - 2.0f;  // look further down
+					continue;
+				}
+				// a hit above the bone is either the surface the bone sank into, or something the
+				// bone is under. Under it = there is an underside between the bone and the top:
+				// cast up from the bone (a ray starting inside a solid doesn't report it, and a
+				// mesh's top face is at the hit itself)
+				if (hit.z > a_boneZ + a_maxRise) {
+					// too far above to have sunk into it; the bone may be inside its collision
+					// (a ray starting in a solid doesn't report it), so continue just above the bone
+					from.z = std::min(hit.z - 0.5f, a_boneZ + 1.0f);
+					continue;
+				}
+				if (hit.z > a_boneZ + 1.0f) {
+					const auto up = CastZ(a_world, { from.x, from.y, a_boneZ }, hit.z + 0.5f);
+					if (!std::isnan(up.z) && !up.ignored && up.z < hit.z - 0.5f) {
+						from.z = std::min(up.z, a_boneZ + 1.0f) - 0.5f;  // continue below the underside
+						continue;
+					}
+				}
+				if (a_what) {
+					if (hit.ref) {
+						const auto base = hit.ref->GetBaseObject();
+						*a_what = std::format("{:08X}{}{}", hit.ref->GetFormID(), base && base->Is(RE::FormType::Furniture) ? " furniture" : "",
+							hit.ref->GetDisplayFullName() && *hit.ref->GetDisplayFullName() ? std::format(" '{}'", hit.ref->GetDisplayFullName()) : ""s);
+					} else {
+						*a_what = std::format("layer {}", static_cast<int>(hit.collidable->GetCollisionLayer()));
+					}
+				}
+				return hit.z;
+			}
+			return std::numeric_limits<float>::quiet_NaN();
+		}
 
 		// heel height of a shoe mesh, read the same way OStim / the heel frameworks do
 		float MeshHeel(RE::NiAVObject* a_obj)
@@ -246,6 +341,22 @@ namespace OAA
 				byPosition ? "position" : "animation", used.empty() ? " (none)"s : used, actions.size());
 		}
 
+		if (state.furnitureTypes != a_snapshot.furnitureTypes) {
+			state.furnitureTypes = a_snapshot.furnitureTypes;
+			state.furniturePolicy = _anchors.FurnitureFor(state.furnitureTypes, &state.furnitureMatched);
+			if (!state.furnitureTypes.empty()) {
+				std::string chain;
+				for (const auto& t : state.furnitureTypes) {
+					chain += (chain.empty() ? "" : " < ") + t;
+				}
+				auto fref = a_snapshot.furniture.get();
+				logger::info("thread {} furniture: {} ({:08X}), anchors.json entry '{}': enabled={} probe={}{}", a_snapshot.threadID, chain,
+					fref ? fref->GetFormID() : 0, state.furnitureMatched, state.furniturePolicy.enabled, state.furniturePolicy.probe,
+					settings.furniture ? "" : " [furniture scenes off in INI]");
+			}
+		}
+		state.furniture = a_snapshot.furniture;
+
 		state.constraints.clear();
 		state.picked.clear();
 		state.pickedLast.clear();
@@ -299,6 +410,7 @@ namespace OAA
 			a.groundedLatch = false;
 			a.kneelingLatch = false;
 			a.lyingLatch = false;
+			a.seated = false;
 		}
 
 		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}", state.threadID, state.nodeID, count,
@@ -429,6 +541,32 @@ namespace OAA
 			}
 		}
 		return a_actor.targetCache[a_name] = std::move(found);
+	}
+
+	void Aligner::ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise)
+	{
+		a_actor.surface.fill(std::numeric_limits<float>::quiet_NaN());
+		const auto cell = a_ref->GetParentCell();
+		const auto world = cell ? cell->GetbhkWorld() : nullptr;
+		if (!world || !a_actor.root) {
+			a_actor.probed = false;
+			return;
+		}
+		static const std::array<RE::BSFixedString, 2> kBody{ kPelvis, kSpine2 };
+		const float h = a_actor.height;
+		for (size_t k = 0; k < a_actor.surface.size(); ++k) {
+			const auto bone = a_actor.root->GetObjectByName(k < 4 ? kSupportBones[k] : kBody[k - 4]);
+			if (!bone) {
+				continue;
+			}
+			// start above the bone, so a bone that already sank into the surface still finds it
+			const bool body = k >= 4;
+			const float up = (body ? 25.0f : 12.0f) * h;
+			const float down = (body ? 70.0f : 40.0f) * h;
+			const auto p = bone->world.translate - a_actor.prevWorld;
+			a_actor.surface[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceRef[k]);
+		}
+		a_actor.probed = true;
 	}
 
 	void Aligner::Restore(ActorState& a_actor)
@@ -952,16 +1090,45 @@ namespace OAA
 				}
 			}
 			const float baseZ = root->world.translate.z;
+			// surface probe: the floor under a bone is the higher of the scene's base (OStim puts it
+			// on the bed / table top) and the collision found below the bone (chair seats, which
+			// OStim leaves at floor level, beds and tables of other sizes than the markers expect)
+			const bool probeOn = on && a_state.furniturePolicy.probe &&
+			                     (cfg.surfaceProbe == 2 || (cfg.surfaceProbe == 1 && !a_state.furnitureTypes.empty()));
+			if (probeOn) {
+				const bool window = cfg.mode == Mode::kRealtime ? (a_state.probeFrame % 15 == 0) :
+				                                                  a_state.timer < cfg.settleSeconds + cfg.sampleSeconds;
+				if (window || !a.probed) {
+					// a surface further above a bone than this can't be one it sank into: it is something
+					// the actor is under (a table top over a bench whose collision reaches the bone)
+					ProbeSurfaces(a, actor.get(), 0.75f * std::max(cfg.maxLift, 1.0f) * a.height);
+				}
+			} else {
+				a.probed = false;
+			}
+			auto surfaceAt = [&](size_t k) {
+				return a.probed && !std::isnan(a.surface[k]) ? a.surface[k] : std::numeric_limits<float>::quiet_NaN();
+			};
+			auto floorAt = [&](size_t k) {
+				const float s = surfaceAt(k);
+				return std::isnan(s) ? baseZ : std::max(baseZ, s);
+			};
 			a.supportHeight = 1e9f;
-			float kneeZ = 1e9f;
+			float kneeZ = 1e9f, kneeAbs = 1e9f, kneeFloor = baseZ;
+			std::array<float, 4> legAbs;
+			legAbs.fill(std::numeric_limits<float>::quiet_NaN());
 			for (size_t bi = 0; bi < kSupportBones.size(); ++bi) {
 				if (auto bone = root->GetObjectByName(kSupportBones[bi])) {
 					const bool isFoot = bi < 2;
-					const float drop = ((planted && isFoot) || (plantedKnees && !isFoot)) ? 0.0f : a.prevWorld.z;
-					const float z = bone->world.translate.z - drop - baseZ;
+					// planted bones sit where the IK put them: animated pose + the lift share
+					const float drop = ((planted && isFoot) || (plantedKnees && !isFoot)) ? a.ikLift : a.prevWorld.z;
+					legAbs[bi] = bone->world.translate.z - drop;
+					const float z = legAbs[bi] - floorAt(bi);
 					a.supportHeight = std::min(a.supportHeight, z);
-					if (!isFoot) {
-						kneeZ = std::min(kneeZ, z);
+					if (!isFoot && z < kneeZ) {
+						kneeZ = z;
+						kneeAbs = legAbs[bi];
+						kneeFloor = floorAt(bi);
 					}
 				}
 			}
@@ -975,15 +1142,40 @@ namespace OAA
 
 			// lying / sitting on the floor: pelvis or chest near the floor. Such an actor can neither
 			// bend down nor rise, whatever the legs do (legs up on a partner's shoulders, etc.)
-			float pelvisZ = 1e9f, chestZ = 1e9f;
+			float pelvisZ = 1e9f, chestZ = 1e9f, pelvisAbs = std::numeric_limits<float>::quiet_NaN(), chestAbs = pelvisAbs;
 			if (const auto b = root->GetObjectByName(kPelvis)) {
-				pelvisZ = b->world.translate.z - a.prevWorld.z - baseZ;
+				pelvisAbs = b->world.translate.z - a.prevWorld.z;
+				pelvisZ = pelvisAbs - baseZ;
 			}
 			if (const auto b = root->GetObjectByName(kSpine2)) {
-				chestZ = b->world.translate.z - a.prevWorld.z - baseZ;
+				chestAbs = b->world.translate.z - a.prevWorld.z;
+				chestZ = chestAbs - baseZ;
 			}
-			const bool lyingNow = std::min(pelvisZ, chestZ) < cfg.lyingHeight * a.height;
+			// sitting / lying on a raised surface (chair seat, bench, table, a bed OStim didn't
+			// raise the scene to): pelvis or chest resting on it counts as lying
+			bool seatedNow = false;
+			// an upright chest rests on nothing (a surface at chest height is a table the actor sits at)
+			const bool chestUpright = !std::isnan(pelvisAbs) && !std::isnan(chestAbs) && chestAbs - pelvisAbs > cfg.kneelTorsoUp * a.height;
+			for (const auto [k, abs] : { std::pair{ kProbePelvis, pelvisAbs }, std::pair{ kProbeChest, chestAbs } }) {
+				if (k == kProbeChest && chestUpright) {
+					continue;
+				}
+				const float s = surfaceAt(k);
+				if (!std::isnan(s) && !std::isnan(abs) && s > baseZ + 5.0f && abs - s < cfg.restHeight * a.height) {
+					seatedNow = true;
+				}
+			}
+			// thighs on a raised seat with the feet hanging down to the floor: sitting, not kneeling
+			// (a kneeling actor's feet are on the same surface as the knees)
+			if (!seatedNow && kneeAbs < 1e8f && kneeFloor > baseZ + 5.0f) {
+				const float footAbs = std::min(std::isnan(legAbs[0]) ? 1e9f : legAbs[0], std::isnan(legAbs[1]) ? 1e9f : legAbs[1]);
+				if (footAbs < kneeFloor - 15.0f * a.height) {
+					seatedNow = true;
+				}
+			}
+			const bool lyingNow = std::min(pelvisZ, chestZ) < cfg.lyingHeight * a.height || seatedNow;
 			a.lying = (settled && a.lyingLatch) || lyingNow;
+			a.seated = a.lying && (seatedNow || (settled && a.seated));
 			if (settled) {
 				a.lyingLatch = a.lying;
 			}
@@ -1000,16 +1192,48 @@ namespace OAA
 			a.kneelRiseMax = 0.0f;
 			bool kneelNow = false;
 			if (const auto thighL = root->GetObjectByName(kThighL)) {
-				const float hipZ = thighL->world.translate.z - a.prevWorld.z - baseZ;
+				const float hipAbs = thighL->world.translate.z - a.prevWorld.z;
+				const float hipZ = hipAbs - kneeFloor;  // above the surface the knees are on
 				kneelNow = a.grounded && !a.lying && torsoUpright && kneeZ < cfg.kneelHeight * a.height && hipZ > cfg.kneelMinHipHeight * a.height;
-				if (const auto calfL = root->GetObjectByName(kSupportBones[2])) {
+				if (const auto calfL = root->GetObjectByName(kSupportBones[2]); calfL && kneeAbs < 1e8f) {
 					const float thighLen = (calfL->world.translate - thighL->world.translate).Length();
-					a.kneelRiseMax = std::clamp(0.8f * thighLen - (hipZ - kneeZ), 0.0f, cfg.maxKneelRise * a.height);
+					a.kneelRiseMax = std::clamp(0.8f * thighLen - (hipAbs - kneeAbs), 0.0f, cfg.maxKneelRise * a.height);
 				}
 			}
 			a.kneeling = a.grounded && !a.lying && ((settled && a.kneelingLatch) || kneelNow);
 			if (settled) {
 				a.kneelingLatch = a.kneeling;
+			}
+			if (a.probed) {
+				auto rel = [&](float v) { return std::isnan(v) || v > 1e8f ? "-"s : std::format("{:+.1f}", v - baseZ); };
+				float hipRel = std::numeric_limits<float>::quiet_NaN();
+				if (const auto t = root->GetObjectByName(kThighL)) {
+					hipRel = t->world.translate.z - a.prevWorld.z;
+				}
+				a.heights = std::format("pelvis{} chest{} hip{} knee{} feet{}/{} kneeSurface{}", rel(pelvisAbs), rel(chestAbs), rel(hipRel), rel(kneeAbs),
+					rel(legAbs[0]), rel(legAbs[1]), rel(kneeFloor));
+			}
+			// sunk into the surface (bed mattress higher than the marker, a larger body on a
+			// seat, ...): how far up the body has to go so the resting bones clear it
+			a.lift = 0.0f;
+			if (probeOn && cfg.maxLift > 0.0f) {
+				float need = 0.0f;
+				auto check = [&](size_t k, float a_abs, float a_clearance) {
+					const float s = surfaceAt(k);
+					if (!std::isnan(s) && !std::isnan(a_abs)) {
+						need = std::max(need, s + a_clearance * a.height - a_abs);
+					}
+				};
+				if (a.lying) {
+					check(kProbePelvis, pelvisAbs, cfg.bodyClearance);
+					if (!chestUpright) {
+						check(kProbeChest, chestAbs, cfg.bodyClearance);
+					}
+				} else if (a.kneeling) {
+					check(2, legAbs[2], cfg.kneeClearance);
+					check(3, legAbs[3], cfg.kneeClearance);
+				}
+				a.lift = need > 0.5f ? std::min(need, cfg.maxLift * a.height) : 0.0f;
 			}
 			// OStim removes the heel lift in scenes not flagged "feetOnGround" (many standing scenes of
 			// some packs), which sinks the shoes into the floor. Give it back while the actor stands on
@@ -1041,6 +1265,15 @@ namespace OAA
 				a.currentWorld = {};
 			}
 			a_state.failReason = "creature scene, creature support is off ([Creatures] bEnabled = 0)";
+			return false;
+		}
+		if (!a_state.furnitureTypes.empty() && (!cfg.furniture || !a_state.furniturePolicy.enabled)) {
+			for (auto& a : a_state.actors) {
+				Restore(a);
+				a.currentWorld = {};
+			}
+			a_state.failReason = !cfg.furniture ? "furniture scene, furniture support is off ([Furniture] bEnabled = 0)"s :
+			                                      std::format("furniture '{}' is disabled in anchors.json", a_state.furnitureMatched);
 			return false;
 		}
 
@@ -1220,17 +1453,19 @@ namespace OAA
 			// Where both a standing and a kneeling actor could move, fKneelRiseShare decides who does more.
 			const bool kneelLift = cfg.legIK && cfg.kneelLift;
 			auto isKneeler = [&](size_t i) { return kneelLift && a_state.actors[i].kneeling; };
+			// actors resting on something keep their height, plus the lift out of a surface they sank into
+			auto rest = [&](size_t i) { return a_state.actors[i].creature ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
 				if (a_state.actors[i].lying || a_state.actors[i].creature) {
-					zFix[i] = 0.0f;
+					zFix[i] = rest(i);
 				}
 			}
 			for (auto& r : rels) {
 				const bool ga = a_state.actors[r.a].grounded, gb = a_state.actors[r.b].grounded;
 				if (cfg.legIK && ga && !gb) {
-					zFix[r.a] = 0.0f;
+					zFix[r.a] = rest(r.a);
 				} else if (cfg.legIK && gb && !ga) {
-					zFix[r.b] = 0.0f;
+					zFix[r.b] = rest(r.b);
 				}
 			}
 			for (size_t i = 0; i < n; ++i) {
@@ -1259,10 +1494,10 @@ namespace OAA
 					const float z = solved[i].z;
 					float fix = std::numeric_limits<float>::quiet_NaN();
 					if (isKneeler(i)) {
-						if (z < -0.01f) {
-							fix = 0.0f;
-						} else if (z > a.kneelRiseMax) {
-							fix = a.kneelRiseMax;
+						if (z < a.lift - 0.01f) {
+							fix = a.lift;
+						} else if (z > a.lift + a.kneelRiseMax) {
+							fix = a.lift + a.kneelRiseMax;
 						}
 					} else if (z > 0.01f) {
 						fix = 0.0f;
@@ -1284,9 +1519,22 @@ namespace OAA
 				}
 			}
 		}
+		// the lift out of a surface also applies without any rule (nothing else moves the actor)
+		for (size_t i = 0; i < n; ++i) {
+			const auto& a = a_state.actors[i];
+			if (a.creature || a.lift <= 0.0f) {
+				continue;
+			}
+			if (a.lying) {
+				solved[i].z = a.lift;
+			} else if (a.kneeling) {
+				solved[i].z = std::max(solved[i].z, a.lift);
+			}
+		}
 
 		// --- 4. choose the target (realtime or stage average) ---
 		a_state.timer += a_delta;
+		++a_state.probeFrame;
 		const bool sampling = cfg.mode == Mode::kStage && a_state.timer >= cfg.settleSeconds &&
 		                      a_state.timer < cfg.settleSeconds + cfg.sampleSeconds;
 		if (sampling) {
@@ -1354,10 +1602,15 @@ namespace OAA
 				a.npcNode->Update(ud);
 			}
 
-			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z > 0.3f;
+			// a kneeling actor lifted out of a surface takes the knees along: only the rise above the
+			// lift bends the thighs (knees planted at the animated spot + lift)
+			const float liftPart = a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : 0.0f;
+			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z - liftPart > 0.3f;
 			const bool standIK = !a.kneeling && !a.lying && a.currentWorld.z < -0.3f;
+			const auto ikLocal = liftPart > 0.0f ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart })) / ps : local;
+			a.ikLift = kneelIK ? liftPart : 0.0f;
 			if (on && cfg.legIK && a.grounded && (kneelIK || standIK)) {
-				SetIK(a.formID, local, kneelIK);
+				SetIK(a.formID, ikLocal, kneelIK);
 				// apply right here too: this runs after the animation pose was written and before
 				// rendering (the NPC translation written here is visible), so bending now shows up
 				// if the animation didn't re-pose the legs since last frame (paused anim), our bend is
@@ -1382,7 +1635,7 @@ namespace OAA
 					continue;
 				}
 				std::string failInfo;
-				const auto r = LegIK::Apply(a.root, local, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo);
+				const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo);
 				std::scoped_lock ikLock(_ikLock);
 				if (auto it = _ik.find(a.formID); it != _ik.end()) {
 					it->second.applied = r.applied;
@@ -1415,9 +1668,29 @@ namespace OAA
 					s += std::format(" [{}] creature '{}' scale={:.3f} h={:.3f} (reference, not moved)", i, a.race, a.measuredHeight, a.height);
 					continue;
 				}
-				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
+				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.seated ? " seated" : a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
+				if (a.probed) {
+					s += std::format(" lift={:.1f} ({})", a.lift, a.heights);
+				}
 			}
 			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s);
+			if (std::ranges::any_of(a_state.actors, [](const ActorState& a) { return a.probed; })) {
+				// surface under each probed bone, relative to the scene base (root), and what was hit
+				static constexpr std::array<const char*, 6> kNames{ "Lfoot", "Rfoot", "Lknee", "Rknee", "pelvis", "chest" };
+				std::string ps;
+				for (size_t i = 0; i < n; ++i) {
+					const auto& a = a_state.actors[i];
+					if (!a.probed) {
+						continue;
+					}
+					ps += std::format(" [{}]", i);
+					const float base = a.root->world.translate.z;
+					for (size_t k = 0; k < a.surface.size(); ++k) {
+						ps += std::isnan(a.surface[k]) ? std::format(" {}=-", kNames[k]) : std::format(" {}={:+.1f}({})", kNames[k], a.surface[k] - base, a.surfaceRef[k]);
+					}
+				}
+				logger::info("thread {} node '{}' surfaces:{}", a_state.threadID, a_state.nodeID, ps);
+			}
 			if (!a_state.picked.empty() || std::ranges::any_of(a_state.constraints, [](const Constraint& c) { return c.group >= 0; })) {
 				logger::info("thread {} node '{}' candidates in use:{}", a_state.threadID, a_state.nodeID, a_state.picked.empty() ? " (none near enough)"s : a_state.picked);
 			}
@@ -1461,7 +1734,7 @@ namespace OAA
 				std::string s;
 				for (size_t i = 0; i < n; ++i) {
 					const auto& a = a_state.actors[i];
-					s += std::format(" [{}] h={:.3f} support={:.1f}{} solved={} applied={}", i, a.height, a.supportHeight, a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : " grounded"s) : " lifted"s, Fmt(solved[i]), Fmt(a.currentWorld));
+					s += std::format(" [{}] h={:.3f} support={:.1f}{} lift={:.1f} solved={} applied={}", i, a.height, a.supportHeight, a.seated ? " seated"s : a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : " grounded"s) : " lifted"s, a.lift, Fmt(solved[i]), Fmt(a.currentWorld));
 					for (size_t k = 0; k < 2; ++k) {
 						if (a.arms[k].weight > 0.0f) {
 							s += std::format(" {}hand->{}(w={:.2f} shift={} gap={} err={:.1f})", k ? "R" : "L", a.arms[k].target, a.arms[k].weight,
