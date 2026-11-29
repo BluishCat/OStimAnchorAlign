@@ -35,7 +35,7 @@
 - Address Library for SKSE Plugins（VRでは VR Address Library for SKSEVR）
 - OStim Standalone 7.5以降（VRでは、その上に OStim Standalone VR）
 - XPMSE、または互換のスケルトン（標準のボーンの名前を使うもの）
-- 任意：SKSE Menu Framework（ゲーム内の設定画面を使う場合）
+- 任意：SKSE Menu Framework（ゲーム内の設定画面を使う場合。VRでは ImGui VR Helper も必要）
 - 任意（クリーチャーのシーン）：OCreatures と、性器ボーンのあるクリーチャースケルトン（BakaFactory Animated Beasts Cocks / MNC など）
 - OStimの **「Disable Scaling」はオンのまま** にしてください（身長差を残すためのMODです）。
 - 任意（SexLabのシーン）：SexLab Framework 1.66（SE/AE）。SexLabの **「Disable Scaling」はオン**（標準）、**「Even Actors Height」はオフ** にしてください。SexLabのシーンだけならOStimは不要で、どちらか片方だけでも動きます。
@@ -70,7 +70,7 @@
 - **OStim Alignment Heel Fix**：0.5.0からは不要です。両方を使うとヒールの分が二重に補正される可能性があります。使い続ける場合は `bHeelAware = 0` と `bRestoreHeels = 0` にしてください。
 - **SexLab**（試験的、0.7.0から）：SexLab Framework 1.66 に対応。ルールはアニメのタグから推測するので、OStimより精度は落ちます。合うタグがないステージは何もしません。SexLab P+ にはまだ対応していません（スレッドの仕組みが違うため）。ゲーム内ではまだ未確認です。
 - 確認済み：AE 1.6.1170、XPMSE、OStim Standalone 7.5.1b。未確認：SE 1.5.97、Skyrim 1.7.x、XPMSE以外のスケルトン。クリーチャーのシーンはオオカミ・馬・ファルマーで確認済み（OCreatures 1.4、BakaFactory のスケルトン）、それ以外は未確認。
-- **Skyrim VR（試験的、0.6.1から）**：同じDLLが VR 1.4.15 と OStim Standalone VR で動きます。確認済み：読み込み、メインループのフック、毎フレームの処理がメインスレッドで動くこと。未確認：VRで実際にシーンがどう見えるか（特にプレイヤーが参加するシーン）。SKSE Menu Framework にはVR版がないため、設定はINIのみです。報告（ログとステージ名）を歓迎します。
+- **Skyrim VR（試験的、0.6.1から）**：同じDLLが VR 1.4.15 と OStim Standalone VR で動きます。確認済み：読み込みと、毎フレームの処理がメインスレッドで動くこと。利用者によるゲーム内での最初のテストでも、正しく動いているようです。VRでもOStimの**Disable Scaling はオン**にしてください。オフのままだと、OStimがアクターの身長を揃えてしまいます。ゲーム内メニューは、VRでも SKSE Menu Framework（VRでは ImGui VR Helper も必要）で使えます。まだテストは少なく、特にプレイヤーが参加するシーンは確認が足りていません。報告（ログとステージ名）を歓迎します。
 
 ## 制限
 

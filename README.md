@@ -47,7 +47,7 @@ action metadata:
 - Address Library for SKSE Plugins (VR: VR Address Library for SKSEVR)
 - OStim Standalone 7.5 or newer (VR: OStim Standalone VR on top of it)
 - XPMSE or a compatible skeleton (standard bone names)
-- Optional: SKSE Menu Framework, for the in-game settings page
+- Optional: SKSE Menu Framework, for the in-game settings page (VR: plus ImGui VR Helper)
 - Optional, for creature scenes: OCreatures, with creature skeletons that have genital bones (e.g. BakaFactory Animated Beasts Cocks / MNC)
 - Keep OStim's **"Disable Scaling"** on (this mod is for keeping the height difference).
 - For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE). Keep SexLab's **"Disable Scaling"** on (its default) and **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
@@ -82,7 +82,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - **OStim Alignment Heel Fix**: not needed since 0.5.0. Running both would probably correct heels twice; if you keep it, set `bHeelAware = 0` and `bRestoreHeels = 0`.
 - **SexLab** (experimental, since 0.7.0): SexLab Framework 1.66. Rules are guessed from animation tags, so they are less precise than with OStim; stages without fitting tags are left alone. SexLab P+ is not supported yet (its threads work differently). Not tested in game yet.
 - Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b. Not tested: SE 1.5.97, Skyrim 1.7.x, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
-- **Skyrim VR (experimental, since 0.6.1)**: the same DLL works on VR 1.4.15 with OStim Standalone VR. Confirmed: it loads, installs the main-loop hook and runs every frame on the main thread. Not confirmed yet: how scenes actually look in VR, especially scenes with the player. SKSE Menu Framework has no VR version, so settings are INI only. Reports (log + stage name) are very welcome.
+- **Skyrim VR (experimental, since 0.6.1)**: the same DLL works on VR 1.4.15 with OStim Standalone VR. Confirmed: it loads and runs every frame on the main thread, and a first in-game test by a user looks right. Keep OStim's **Disable Scaling ON** in VR too, or OStim rescales the actors anyway. The in-game menu works in VR with SKSE Menu Framework (which needs ImGui VR Helper there). Still little tested, especially scenes with the player. Reports (log + stage name) are very welcome.
 
 ## Limits
 
