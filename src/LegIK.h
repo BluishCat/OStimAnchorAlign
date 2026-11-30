@@ -2,6 +2,13 @@
 
 namespace OAA::LegIK
 {
+	// NaN/inf guards: nothing non-finite is ever written into a bone (a NaN transform makes the
+	// skinned meshes that use the bone vanish)
+	bool Finite(const RE::NiPoint3& a_v);
+	bool Finite(const RE::NiMatrix3& a_m);
+	// number of bone rotations refused because they were not finite, since the last call
+	uint32_t TakeRejected();
+
 	struct Result
 	{
 		bool applied = false;

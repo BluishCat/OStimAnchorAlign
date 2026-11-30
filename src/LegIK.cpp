@@ -4,6 +4,33 @@ namespace OAA::LegIK
 {
 	namespace
 	{
+		std::atomic<uint32_t> g_rejected{ 0 };
+	}
+
+	bool Finite(const RE::NiPoint3& a_v)
+	{
+		return std::isfinite(a_v.x) && std::isfinite(a_v.y) && std::isfinite(a_v.z);
+	}
+
+	bool Finite(const RE::NiMatrix3& a_m)
+	{
+		for (int r = 0; r < 3; ++r) {
+			for (int c = 0; c < 3; ++c) {
+				if (!std::isfinite(a_m.entry[r][c])) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	uint32_t TakeRejected()
+	{
+		return g_rejected.exchange(0, std::memory_order_relaxed);
+	}
+
+	namespace
+	{
 		const RE::BSFixedString kNpc{ "NPC" };
 
 		struct LegNames
@@ -57,7 +84,12 @@ namespace OAA::LegIK
 		// give a_node the world rotation a_worldRot (keeping its position), then refresh its subtree
 		void SetWorldRotation(RE::NiAVObject* a_node, const RE::NiMatrix3& a_worldRot)
 		{
-			a_node->local.rotate = a_node->parent->world.rotate.Transpose() * a_worldRot;
+			const auto local = a_node->parent->world.rotate.Transpose() * a_worldRot;
+			if (!Finite(local)) {
+				g_rejected.fetch_add(1, std::memory_order_relaxed);  // keep the animated rotation
+				return;
+			}
+			a_node->local.rotate = local;
 			RE::NiUpdateData ud{};
 			a_node->Update(ud);
 		}
@@ -86,6 +118,10 @@ namespace OAA::LegIK
 		// world transforms are current: the caller refreshed the NPC subtree after moving it
 		const auto& parentW = npc->parent->world;
 		const auto offsetWorld = (parentW.rotate * a_offsetLocal) * parentW.scale;
+		if (!Finite(offsetWorld)) {
+			g_rejected.fetch_add(1, std::memory_order_relaxed);
+			return result;
+		}
 		const auto forward = a_root->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
 
 		for (size_t leg = 0; leg < kLegs.size(); ++leg) {
@@ -179,6 +215,10 @@ namespace OAA::LegIK
 		const auto W = a_end->world.translate;
 		const auto endRot = a_end->world.rotate;
 
+		if (!Finite(a_target) || !Finite(a_fallbackPole)) {
+			g_rejected.fetch_add(1, std::memory_order_relaxed);
+			return 0.0f;
+		}
 		const float a = Len(E - S);
 		const float b = Len(W - E);
 		const auto ST = a_target - S;
@@ -240,6 +280,10 @@ namespace OAA::LegIK
 
 	float SwingToward(RE::NiAVObject* a_node, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, float a_fraction, float a_maxAngle)
 	{
+		if (!Finite(a_from) || !Finite(a_to) || !std::isfinite(a_maxAngle)) {
+			g_rejected.fetch_add(1, std::memory_order_relaxed);
+			return 0.0f;
+		}
 		const auto P = a_node->world.translate;
 		const auto f = Norm(a_from - P);
 		const auto t = Norm(a_to - P);

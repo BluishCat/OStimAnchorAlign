@@ -752,6 +752,16 @@ namespace OAA
 					arm.delta += (raw - arm.delta) * alpha;
 				}
 				arm.weight += (wanted - arm.weight) * alpha;
+				if (!LegIK::Finite(handPos) || !LegIK::Finite(arm.delta) || !std::isfinite(arm.weight)) {
+					// a degenerate target bone (zero scale, NaN transform) must not reach the arm
+					if (!A.nanLogged) {
+						A.nanLogged = true;
+						logger::warn("thread {} actor {:08X}: non-finite hand target '{}' dropped", a_state.threadID, A.formID, target ? *target : arm.target);
+					}
+					arm.delta = {};
+					arm.weight = 0.0f;
+					continue;
+				}
 				if (target) {
 					arm.target = *target;
 				}
@@ -933,6 +943,10 @@ namespace OAA
 		_pendingRestore.clear();
 
 		if (const auto now = std::chrono::steady_clock::now(); now - lastBeat >= 5s) {
+			if (const auto rejected = LegIK::TakeRejected(); rejected > 0) {
+				logger::warn("{} non-finite bone edits were refused in the last {:.1f}s (animation pose kept)", rejected,
+					std::chrono::duration<float>(now - lastBeat).count());
+			}
 			if (!_threads.empty()) {
 				logger::info("heartbeat: {} frames in the last {:.1f}s, {} active thread(s), {} UpdateAnimation calls", frames,
 					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0));
@@ -1024,7 +1038,7 @@ namespace OAA
 			a.formID = actor->GetFormID();
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
 			a.height = npcRoot ? npcRoot->world.scale : npc->world.scale;
-			if (a.height <= 0.01f) {
+			if (!std::isfinite(a.height) || a.height <= 0.01f) {
 				a.height = 1.0f;
 			}
 			a.measuredHeight = a.height;
@@ -1538,10 +1552,23 @@ namespace OAA
 		const bool sampling = cfg.mode == Mode::kStage && a_state.timer >= cfg.settleSeconds &&
 		                      a_state.timer < cfg.settleSeconds + cfg.sampleSeconds;
 		if (sampling) {
+			bool finite = true;
 			for (size_t i = 0; i < n; ++i) {
-				a_state.actors[i].sampleSum += solved[i];
+				if (!LegIK::Finite(solved[i])) {
+					finite = false;
+					if (auto& a = a_state.actors[i]; !a.nanLogged) {
+						a.nanLogged = true;
+						logger::warn("thread {} actor {:08X}: non-finite solved offset dropped (height {}, heel {})", a_state.threadID, a.formID,
+							a.height, a.heelWorld.z);
+					}
+				}
 			}
-			++a_state.samples;
+			if (finite) {  // a NaN sample would poison the whole stage average
+				for (size_t i = 0; i < n; ++i) {
+					a_state.actors[i].sampleSum += solved[i];
+				}
+				++a_state.samples;
+			}
 		}
 
 		const float alpha = cfg.smoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.smoothSeconds);
@@ -1570,6 +1597,17 @@ namespace OAA
 			}
 
 			a.currentWorld += (target - a.currentWorld) * alpha;
+			if (!LegIK::Finite(a.currentWorld) || !std::isfinite(a.restoreLocal)) {
+				// never write NaN/inf into the skeleton: it makes the whole body vanish
+				if (!a.nanLogged) {
+					a.nanLogged = true;
+					logger::warn("thread {} actor {:08X}: non-finite offset dropped (target {}, heel restore {})", a_state.threadID, a.formID,
+						Fmt(target), a.restoreLocal);
+				}
+				a.currentWorld = {};
+				a.sampleSum = {};
+				a.restoreLocal = 0.0f;
+			}
 
 			// --- 5. write into the "NPC" node (local space of its parent) ---
 			const float ps = a.parent->world.scale > 0.0001f ? a.parent->world.scale : 1.0f;
@@ -1592,6 +1630,16 @@ namespace OAA
 					t = base;
 					a.written = false;
 					a.appliedLocal = {};
+				} else if (!LegIK::Finite(base + writeLocal)) {
+					if (LegIK::Finite(base)) {
+						t = base;
+					}
+					a.written = false;
+					a.appliedLocal = {};
+					if (!a.nanLogged) {
+						a.nanLogged = true;
+						logger::warn("thread {} actor {:08X}: non-finite NPC node translation not written", a_state.threadID, a.formID);
+					}
 				} else {
 					t = base + writeLocal;
 					a.lastWritten = t;

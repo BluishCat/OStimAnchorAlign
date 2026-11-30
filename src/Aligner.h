@@ -123,6 +123,7 @@ namespace OAA
 			bool grounded = true;
 			bool groundedLatch = false;  // grounded at some point in this stage
 			bool ikFailLogged = false;
+			bool nanLogged = false;      // a non-finite offset/hand target was dropped (logged once)
 			bool kneeling = false;       // knees on the floor with the hips up (kneeling / sitting on heels)
 			bool kneelingLatch = false;
 			bool lying = false;          // pelvis or chest on the floor
