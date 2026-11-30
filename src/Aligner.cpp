@@ -1,4 +1,5 @@
 #include "Aligner.h"
+#include "Environment.h"
 
 #include "LegIK.h"
 
@@ -295,6 +296,7 @@ namespace OAA
 	void Aligner::OnNodeChanged(SceneSnapshot a_snapshot)
 	{
 		const auto settings = Settings::Load();
+		Environment::LogSettingsIfChanged(settings);
 
 		std::scoped_lock lock(_lock);
 
@@ -541,6 +543,44 @@ namespace OAA
 			}
 		}
 		return a_actor.targetCache[a_name] = std::move(found);
+	}
+
+	void Aligner::LogActor(const ThreadState& a_state, size_t a_index, RE::Actor* a_actor, RE::NiAVObject* a_root, const ActorState& a_s)
+	{
+		const auto base = a_actor->GetActorBase();
+		const auto sex = base ? base->GetSex() : RE::SEX::kNone;
+		const auto race = a_actor->GetRace();
+		const char* skeleton = "";
+		if (race && (sex == RE::SEX::kMale || sex == RE::SEX::kFemale)) {
+			skeleton = race->skeletonModels[sex].model.c_str();
+		}
+		// anchors that had to fall back to a later bone, or found none (missing genital bones etc.)
+		std::vector<std::string> names;
+		for (const auto& [name, list] : _anchors.bones) {
+			names.push_back(name);
+		}
+		std::sort(names.begin(), names.end());
+		std::string fallback, missing;
+		for (const auto& name : names) {
+			const auto& list = _anchors.bones.at(name);
+			size_t found = list.size();
+			for (size_t k = 0; k < list.size(); ++k) {
+				if (a_root->GetObjectByName(list[k])) {
+					found = k;
+					break;
+				}
+			}
+			if (found == list.size()) {
+				missing += (missing.empty() ? "" : ", ") + name;
+			} else if (found > 0) {
+				fallback += std::format("{}{}->'{}'", fallback.empty() ? "" : ", ", name, list[found]);
+			}
+		}
+		const char* npcName = a_actor->GetDisplayFullName();
+		logger::info("thread {} actor {} ({:08X}) '{}'{}: race '{}', {}, scale {:.3f} (skeleton {:.3f}), skeleton '{}'; anchor fallbacks: {}; missing: {}",
+			a_state.threadID, a_index, a_s.formID, npcName ? npcName : "", a_s.isPlayer ? " [player]" : "", a_s.race,
+			sex == RE::SEX::kFemale ? "female" : sex == RE::SEX::kMale ? "male" : "sex ?", a_actor->GetScale(), a_s.measuredHeight, skeleton,
+			fallback.empty() ? "none"s : fallback, missing.empty() ? "none"s : missing);
 	}
 
 	void Aligner::ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise)
@@ -1047,6 +1087,8 @@ namespace OAA
 				if (a.creature) {
 					logger::info("thread {} actor {} ({:08X}) is a creature: race '{}', skeleton scale {:.3f}, root '{}'", a_state.threadID, ai, a.formID,
 						a.race, a.measuredHeight, root->name.c_str());
+				} else {
+					LogActor(a_state, ai, actor.get(), root, a);
 				}
 			}
 			if (a.creature) {

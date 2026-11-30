@@ -79,7 +79,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Troubleshooting
 
-- When reporting a problem, include the log and the scene/stage name. Set `bVerboseLog = 1` under `[Debug]` for a detailed log.
+- When reporting a problem, send the log right after the session where it happened (it is overwritten on every game start), the scene or animation and stage, what you saw (a screenshot helps a lot), and whether it also happens with `bEnabled = 0` under `[General]` or with the pause hotkey. Since 0.9.2 the log starts with your setup (game runtime, SKSE, framework versions, loaded SKSE plugins, body / skeleton related plugin files, settings) and lists each actor (name, race, scale, skeleton, missing anchor bones), so you don't need to describe your load order. Set `bVerboseLog = 1` under `[Debug]` for a more detailed log.
 - Since 0.5.0 the per-frame work runs in the game's main loop. If that causes problems on your game version, `iUpdateHook = 0` under `[Debug]` switches back to the old method (0.4.0 and earlier). The plugin also falls back to it on its own if the main-loop hook can't be installed.
 
 ## Compatibility

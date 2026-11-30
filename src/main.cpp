@@ -1,4 +1,5 @@
 #include "Aligner.h"
+#include "Environment.h"
 #include "OStimBridge.h"
 #include "SexLabBridge.h"
 #include "UI.h"
@@ -219,6 +220,8 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			OAA::SexLab::OnDataLoaded();
+			OAA::Environment::LogStartup();
+			OAA::Environment::LogSettingsIfChanged(OAA::Settings::Load());
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			OAA::SexLab::Reset();
@@ -237,6 +240,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse, { .log = true, .logLevel = spdlog::level::info, .trampoline = true, .trampolineSize = 64 });
 	logger::info("{} {} loading", SKSE::GetPluginName(), SKSE::GetPluginVersion().string());
+	OAA::Environment::SetSKSEVersion(a_skse->SKSEVersion());
 
 	const auto messaging = SKSE::GetMessagingInterface();
 	if (!messaging || !messaging->RegisterListener(OnMessage)) {
