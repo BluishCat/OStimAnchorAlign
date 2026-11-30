@@ -106,6 +106,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.9.1**: safety fix: the plugin never writes invalid (NaN / infinite) values into the skeleton, so a broken bone or a degenerate hand target can no longer make an actor's hands or body vanish; such cases keep the animated pose and are logged once (`non-finite ...` warning in `OStimAnchorAlign.log`)
 - **0.9.0**: furniture scenes (OStim): beds, chairs, benches, tables and walls are recognized and the surface under the body is measured with the game's collision; actors sitting or lying on a seat / bed / table are no longer pushed into it or knee-bent, sunk bodies and knees are lifted out; `[Furniture]` settings and menu section, per-type settings in `anchors.json` (`furniture`), *Start on furniture* in the test scene
 - **0.8.0**: SexLab P+ 2.x support (experimental): role rules from P+ position tags (`sexlabPositionTags` in `anchors.json`), stage-tag fallback, stage re-check every 0.4 s, P+ scene list and start in the test scene; test-scene partner can also be the actor under the crosshair or the nearest NPC
 - **0.7.2**: mouth rules (kissing, blowjob, cunnilingus, ...) are aligned at the mouth instead of the head bone at the neck, which fixes kisses drifting apart in some stages; nipple sucking/licking is aligned at the breast instead of the spine, which removes the gap between mouth and breast with a smaller partner
