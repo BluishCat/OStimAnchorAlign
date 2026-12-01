@@ -85,6 +85,7 @@ namespace OAA
 		s.breastForward = ReadFloat(L"ArmIK", L"fBreastForward", 0.0f);
 		s.heelAware = ReadInt(L"General", L"bHeelAware", 1) != 0;
 		s.restoreHeels = ReadInt(L"General", L"bRestoreHeels", 1) != 0;
+		s.sceneScale = ReadInt(L"General", L"bSceneScale", 1) != 0;
 		s.creatures = ReadInt(L"Creatures", L"bEnabled", 1) != 0;
 		s.creatureHeight = std::clamp(ReadInt(L"Creatures", L"iHeightMode", 0), 0, 1);
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
@@ -163,6 +164,7 @@ namespace OAA
 		WriteFloat(L"ArmIK", L"fBreastForward", breastForward);
 		WriteInt(L"General", L"bHeelAware", heelAware ? 1 : 0);
 		WriteInt(L"General", L"bRestoreHeels", restoreHeels ? 1 : 0);
+		WriteInt(L"General", L"bSceneScale", sceneScale ? 1 : 0);
 		WriteInt(L"Creatures", L"bEnabled", creatures ? 1 : 0);
 		WriteInt(L"Creatures", L"iHeightMode", creatureHeight);
 		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);

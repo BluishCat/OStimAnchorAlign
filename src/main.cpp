@@ -1,6 +1,7 @@
 #include "Aligner.h"
 #include "Environment.h"
 #include "OStimBridge.h"
+#include "SceneScales.h"
 #include "SexLabBridge.h"
 #include "UI.h"
 
@@ -193,6 +194,9 @@ namespace
 			logger::info("per-frame work runs {}", g_useTask ? "in Main::Update (main thread)" : "directly in the HUD advance (legacy)");
 			{
 				const bool ostim = OAA::Bridge::Connect();
+				if (ostim) {
+					OAA::SceneScales::StartIndex();  // background: file names of OStim's scenes
+				}
 				const bool sexlab = OAA::SexLab::Connect();
 				g_connected = ostim || sexlab;
 				if (!g_connected) {

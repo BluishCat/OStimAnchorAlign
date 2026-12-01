@@ -53,6 +53,7 @@ namespace OAA
 		float breastForward = 0.0f;  // ... and forward axis (away from the chest)
 		bool heelAware = true;  // treat high-heel lift as part of the height difference
 		bool restoreHeels = true;  // give the heel lift back to standing actors when OStim removed it
+		bool sceneScale = true;    // OStim scenes made for a height difference ("scale" in the scene file) keep it
 		bool creatures = true;       // align scenes with creatures (the creature stays put, humans adapt)
 		int creatureHeight = 0;      // creature height: 0 = animation reference (1.0), 1 = measured skeleton scale
 		bool sexlab = true;          // align SexLab scenes (rules guessed from the animation tags)

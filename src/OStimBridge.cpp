@@ -1,6 +1,7 @@
 #include "OStimBridge.h"
 
 #include "Aligner.h"
+#include "SceneScales.h"
 
 #include "OStim/PluginInterface/InterfaceExchangeMessage.h"
 #include "OStim/PluginInterface/Furniture/FurnitureInterface.h"
@@ -54,6 +55,7 @@ namespace OAA::Bridge
 			if (auto node = a_thread->getCurrentNode()) {
 				if (auto id = node->getNodeID()) {
 					snap.nodeID = id;
+					snap.sceneScales = SceneScales::Get(snap.nodeID);
 				}
 				const uint32_t actionCount = node->getActionCount();
 				for (uint32_t i = 0; i < actionCount; ++i) {

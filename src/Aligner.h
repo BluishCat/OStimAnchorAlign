@@ -35,6 +35,9 @@ namespace OAA
 		// OStim furniture: type id, then its super types (lower case); empty = no furniture
 		std::vector<std::string> furnitureTypes;
 		RE::ObjectRefHandle furniture;
+
+		// OStim: height each actor was animated for (scene .json "scale"); empty = all 1.0
+		std::vector<float> sceneScales;
 	};
 
 	class Aligner
@@ -116,6 +119,9 @@ namespace OAA
 			int shoeTimer = 0;            // frames until the shoes are checked again
 			float height = 1.0f;
 			float measuredHeight = 1.0f;  // skeleton scale before the creature override
+			float sceneScale = 1.0f;      // height the animation was made for (OStim scene "scale")
+			// skeleton scale relative to the height the animation expects: the part to correct
+			float RefRatio() const { return height / sceneScale; }
 			bool isPlayer = false;
 			bool creature = false;        // non-human skeleton/race: never moved, the reference of the scene
 			std::string race;             // race editor ID (log)

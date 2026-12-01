@@ -28,6 +28,10 @@ action metadata:
 - High-heel lift counts as part of the height difference (`bHeelAware`). Many standing scenes make
   OStim remove the heel lift, which sinks the shoes into the floor; while an actor stands on its
   feet, the lift is given back (`bRestoreHeels`).
+- OStim scenes made for a height difference keep it (`bSceneScale`, since 0.9.4): a scene file can
+  give each actor the height it was animated for (`"scale"`, e.g. OARE Size Difference uses 0.833 for
+  the shorter actor, and most OARE scenes use 1.03 for the male), and only the difference beyond that
+  is corrected.
 - The default (`iMode=1`) samples the correction over the first 1.5 s of every stage and then holds
   it. `iMode=0` follows the correction every frame.
 - Actors standing, kneeling or lying on the floor are never moved vertically. When a taller standing
@@ -106,6 +110,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.9.4**: OStim scenes made for a height difference keep it: the per-actor `"scale"` in the scene file (e.g. OARE Size Difference, 0.833) is used as the reference height (`bSceneScale`, menu: *Respect heights set by the scene*); scenes that give the male 1.03 (most OARE scenes) now also lower a 1.0-scaled partner slightly, which matches what OStim intends; set `bSceneScale = 0` for the old behaviour
 - **0.9.3**: fix: on SexLab P+ older than 2.16 (e.g. 2.15.x) every SexLab scene start crashed the game, because the plugin called a P+ function (`SexLabRegistry.GetPositionTags`) those versions don't have; Papyrus functions are now looked up before they are called, and missing ones are skipped with a warning in the log (rules then come from stage tags)
 - **0.9.2**: better logs for reports: the log starts with the setup (game runtime, SKSE, versions of OStim / SexLab / RaceMenu / TNG / OBody and similar DLLs, all loaded SKSE plugins, body / skeleton / scene related plugin files, custom skeleton, settings; settings are logged again when changed) and lists each actor when a scene starts (name, player, race, sex, scale, skeleton, anchor bones that fell back or are missing); README: what to send with a report
 - **0.9.1**: safety fix: the plugin never writes invalid (NaN / infinite) values into the skeleton, so a broken bone or a degenerate hand target can no longer make an actor's hands or body vanish; such cases keep the animated pose and are logged once (`non-finite ...` warning in `OStimAnchorAlign.log`)

@@ -184,6 +184,9 @@ namespace OAA::UI
 			EndDisabled();
 			Help("Heels lift the whole body, which the animation doesn't expect. With this on, the lift counts as part of the height difference (hips, faces and hands). No effect when OStim removes heels.",
 				"ヒールは体全体を持ち上げますが、アニメはそれを想定していません。オンにすると、ヒールの分も身長差として補正します（腰・顔・手）。OStimがヒールを外している場合は影響しません。");
+			Check("Respect heights set by the scene", "シーンが指定した身長差を活かす", "scenescale", &g_cfg.sceneScale);
+			Help("Some OStim scenes are made for a height difference (e.g. OARE Size Difference) and say so in the scene file (\"scale\"). With this on, that difference is kept and only the rest is corrected.",
+				"OStimのシーンには身長差を前提に作られ、シーンファイルにそれを書いているものがあります（\"scale\"、例：OARE Size Difference）。オンにすると、その身長差はそのまま残し、残りの差だけを補正します。");
 
 			// language
 			{

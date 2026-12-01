@@ -323,6 +323,20 @@ namespace OAA
 			}
 		}
 
+		{
+			const bool useScale = settings.sceneScale && !a_snapshot.sceneScales.empty();
+			for (size_t i = 0; i < state.actors.size(); ++i) {
+				state.actors[i].sceneScale = useScale && i < a_snapshot.sceneScales.size() ? a_snapshot.sceneScales[i] : 1.0f;
+			}
+			if (useScale && settings.verbose) {
+				std::string list;
+				for (const auto s : a_snapshot.sceneScales) {
+					list += std::format(" {:.3f}", s);
+				}
+				logger::info("thread {} '{}': scene scales{} used as reference heights", a_snapshot.threadID, a_snapshot.nodeID, list);
+			}
+		}
+
 		auto actions = a_snapshot.actions;
 		if ((!a_snapshot.tags.empty() || !a_snapshot.positionTags.empty()) && settings.sexlab) {
 			std::string used;
@@ -724,7 +738,7 @@ namespace OAA
 		// world position the bone would have if its actor had reference height (and no offset of ours)
 		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
 			const auto rootP = s.root->world.translate;
-			return rootP + (p - s.currentWorld - rootP - s.heelWorld) / s.height;
+			return rootP + (p - s.currentWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
 
 		// 2. per hand: nearest target among this stage's hand rules (in reference space)
@@ -768,7 +782,7 @@ namespace OAA
 								best = d;
 								// the gap was measured on a reference-size body part; on the real one it
 								// scales with the target's size (a smaller head = hand closer to the bone)
-								desired = tp + gap * Bt.height;
+								desired = tp + gap * Bt.RefRatio();
 								if (hr.target == "breast" && (cfg.breastUp != 0.0f || cfg.breastForward != 0.0f)) {
 									// body presets with bigger/heavier breasts than the animation's
 									// reference body put the surface somewhere else; user offset
@@ -1093,6 +1107,7 @@ namespace OAA
 			}
 			if (a.creature) {
 				anyCreature = true;
+				a.sceneScale = 1.0f;  // the creature is the reference of the scene
 				if (cfg.creatureHeight == 0) {
 					a.height = 1.0f;
 				}
@@ -1371,12 +1386,12 @@ namespace OAA
 			}
 			// error = actual position - where the bone would be at reference height without heels
 			auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
-				const bool scaled = std::fabs(s.height - 1.0f) >= cfg.minHeightDiff;
+				const bool scaled = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff;
 				const bool heeled = s.heelWorld.SqrLength() > 0.0f;
 				if (!scaled && !heeled) {
 					return RE::NiPoint3{};
 				}
-				const float h = scaled ? s.height : 1.0f;
+				const float h = scaled ? s.RefRatio() : 1.0f;
 				// prevWorld removed everything we wrote; the heel we restore is part of the pose again
 				const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
 				return rel - (rel - s.heelWorld) / h;
@@ -1385,7 +1400,7 @@ namespace OAA
 			relInfo.emplace_back(c.group, ci);
 			if (c.group >= 0) {
 				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
-					const float h = std::fabs(s.height - 1.0f) >= cfg.minHeightDiff ? s.height : 1.0f;
+					const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
 					const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
 					return (rel - s.heelWorld) / h;
 				};
@@ -1757,6 +1772,9 @@ namespace OAA
 				if (a.creature) {
 					s += std::format(" [{}] creature '{}' scale={:.3f} h={:.3f} (reference, not moved)", i, a.race, a.measuredHeight, a.height);
 					continue;
+				}
+				if (std::fabs(a.sceneScale - 1.0f) > 0.001f) {
+					s += std::format(" [{}] scene scale={:.3f}", i, a.sceneScale);
 				}
 				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.seated ? " seated" : a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
 				if (a.probed) {
