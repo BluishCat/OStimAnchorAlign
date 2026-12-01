@@ -5,6 +5,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <thread>
 
 #undef GetObject  // <Windows.h> macro; clashes with BSScript::Variable::GetObject
@@ -183,10 +185,49 @@ namespace OAA::SexLab
 			Fn _fn;
 		};
 
+		// Older SexLab P+ builds lack some natives (GetPositionTags came with 2.16), and the game
+		// crashes when DispatchStaticCall is asked for a global function the script doesn't have,
+		// so look the function up first (cached per class.function).
+		bool HasStaticFunction(RE::BSScript::Internal::VirtualMachine* a_vm, const char* a_class, const char* a_fn)
+		{
+			static std::mutex lock;
+			static std::unordered_map<std::string, bool> known;
+			const std::string key = std::string(a_class) + "." + a_fn;
+			{
+				std::scoped_lock l(lock);
+				if (const auto it = known.find(key); it != known.end()) {
+					return it->second;
+				}
+			}
+			bool found = false;
+			RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> type;
+			if (a_vm->GetScriptObjectType(RE::BSFixedString(a_class), type) && type) {
+				const auto funcs = type->GetGlobalFuncIter();
+				for (std::uint32_t i = 0; funcs && i < type->GetNumGlobalFuncs(); ++i) {
+					const auto& f = funcs[i].func;
+					if (f && _stricmp(f->GetName().c_str(), a_fn) == 0) {
+						found = true;
+						break;
+					}
+				}
+			}
+			if (!found) {
+				logger::warn("Papyrus function {} not found (older SexLab version?): skipped", key);
+			}
+			std::scoped_lock l(lock);
+			known[key] = found;
+			return found;
+		}
+
 		bool CallStatic(const char* a_class, const char* a_fn, RE::BSScript::IFunctionArguments* a_args, Callback::Fn a_cb)
 		{
 			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 			if (!vm) {
+				delete a_args;
+				return false;
+			}
+			if (!HasStaticFunction(vm, a_class, a_fn)) {
+				delete a_args;
 				return false;
 			}
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback(std::move(a_cb)) };

@@ -55,7 +55,7 @@ action metadata:
 - Optional: SKSE Menu Framework, for the in-game settings page (VR: plus ImGui VR Helper)
 - Optional, for creature scenes: OCreatures, with creature skeletons that have genital bones (e.g. BakaFactory Animated Beasts Cocks / MNC)
 - Keep OStim's **"Disable Scaling"** on (this mod is for keeping the height difference).
-- For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE), or SexLab P+ 2.x with SLSB-converted animation packs. Keep SexLab's **"Disable Scaling"** on (on 1.66 that's the default; on P+ turn it on in the MCM) and, on 1.66, **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
+- For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE), or SexLab P+ 2.x with SLSB-converted animation packs (P+ 2.16 or newer for per-position role tags; on older P+ such as 2.15 the rules come from stage tags). Keep SexLab's **"Disable Scaling"** on (on 1.66 that's the default; on P+ turn it on in the MCM) and, on 1.66, **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
 - SexLab P+ refuses actors shorter than `fMinScale` in `SKSE/Plugins/SexLab.ini` (default 0.88, not in the MCM; the actor's scale times its skeleton scale). If a short character can't start scenes (Papyrus log: `Error Code: -11`), lower it, e.g. to 0.5.
 
 ## Settings
@@ -106,6 +106,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.9.3**: fix: on SexLab P+ older than 2.16 (e.g. 2.15.x) every SexLab scene start crashed the game, because the plugin called a P+ function (`SexLabRegistry.GetPositionTags`) those versions don't have; Papyrus functions are now looked up before they are called, and missing ones are skipped with a warning in the log (rules then come from stage tags)
 - **0.9.2**: better logs for reports: the log starts with the setup (game runtime, SKSE, versions of OStim / SexLab / RaceMenu / TNG / OBody and similar DLLs, all loaded SKSE plugins, body / skeleton / scene related plugin files, custom skeleton, settings; settings are logged again when changed) and lists each actor when a scene starts (name, player, race, sex, scale, skeleton, anchor bones that fell back or are missing); README: what to send with a report
 - **0.9.1**: safety fix: the plugin never writes invalid (NaN / infinite) values into the skeleton, so a broken bone or a degenerate hand target can no longer make an actor's hands or body vanish; such cases keep the animated pose and are logged once (`non-finite ...` warning in `OStimAnchorAlign.log`)
 - **0.9.0**: furniture scenes (OStim): beds, chairs, benches, tables and walls are recognized and the surface under the body is measured with the game's collision; actors sitting or lying on a seat / bed / table are no longer pushed into it or knee-bent, sunk bodies and knees are lifted out; `[Furniture]` settings and menu section, per-type settings in `anchors.json` (`furniture`), *Start on furniture* in the test scene
