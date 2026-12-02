@@ -173,6 +173,31 @@ namespace OAA::Bridge
 		return builder->start();
 	}
 
+	int32_t StartSceneAt(std::vector<RE::Actor*> a_actors, const std::string& a_node)
+	{
+		if (!g_threads || g_threads->getVersion() < 2) {
+			logger::error("OStim's thread interface can't start scenes (version too old)");
+			return -1;
+		}
+		std::vector<void*> actors(a_actors.begin(), a_actors.end());
+		auto builder = g_threads->createThreadBuilder(static_cast<uint32_t>(actors.size()), actors.data());
+		if (!builder) {
+			return -1;
+		}
+		if (g_threads->getVersion() >= 0x07050010) {
+			if (!builder->setStartingNodeSafe(a_node.c_str())) {
+				builder->cancel();
+				return -2;
+			}
+		} else {
+			builder->setStartingNode(a_node.c_str());
+		}
+		builder->noFurniture();
+		// stay on that scene: auto mode would navigate away from it right after the start
+		builder->noAutoMode();
+		return builder->start();
+	}
+
 	int32_t StartSceneOn(std::vector<RE::Actor*> a_actors, RE::TESObjectREFR* a_furniture)
 	{
 		if (!g_threads || g_threads->getVersion() < 2) {
@@ -206,5 +231,16 @@ namespace OAA::Bridge
 	bool IsThreadRunning(int32_t a_threadID)
 	{
 		return g_threads && a_threadID >= 0 && g_threads->getThread(a_threadID) != nullptr;
+	}
+
+	std::string CurrentNode(int32_t a_threadID)
+	{
+		if (!g_threads || a_threadID < 0) {
+			return {};
+		}
+		const auto thread = g_threads->getThread(a_threadID);
+		const auto node = thread ? thread->getCurrentNode() : nullptr;
+		const auto id = node ? node->getNodeID() : nullptr;
+		return id ? std::string(id) : std::string{};
 	}
 }

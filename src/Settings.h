@@ -51,6 +51,14 @@ namespace OAA
 		float kneelTorsoUp = 15.0f;
 		float breastUp = 3.0f;       // extra hand offset on breast targets (target's up axis, units at height 1.0)
 		float breastForward = 0.0f;  // ... and forward axis (away from the chest)
+		bool neckIK = true;              // turn neck/head so mouths meet what the body offset couldn't line up
+		bool neckAllMouth = false;       // ... for every mouth rule, not just kissing (mouth to mouth)
+		float neckMaxAngle = 30.0f;      // degrees, Neck + Head together
+		float neckReach = 15.0f;         // mouth counts as touching within this (x scale) at reference height
+		float neckSmoothSeconds = 0.15f;
+		float neckUpright = 30.0f;       // lying-class actors: head this far (x scale) above the pelvis = upright (sitting), turned
+		float neckFaceDown = -0.4f;      // horizontal actors: face direction z at or below this = face down (on top), turned
+		float neckHeadRest = 18.0f;      // ... unless the head is within this (x scale) of the floor/surface (lying prone)
 		bool heelAware = true;  // treat high-heel lift as part of the height difference
 		bool restoreHeels = true;  // give the heel lift back to standing actors when OStim removed it
 		bool sceneScale = true;    // OStim scenes made for a height difference ("scale" in the scene file) keep it

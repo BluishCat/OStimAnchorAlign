@@ -1,6 +1,6 @@
 # OStimAnchorAlign
 
-An SKSE add-on for **OStim Standalone** (7.5+) that corrects scene alignment when the actors
+An SKSE add-on for **OStim Standalone** (7.3.5+, 7.5+ recommended) that corrects scene alignment when the actors
 are taller or shorter than the animation's reference height, **without** rescaling them.
 Since 0.7.0 it also works with **SexLab Framework** 1.6x, and since 0.8.0 with **SexLab P+** 2.x (experimental, see *SexLab*).
 
@@ -48,13 +48,20 @@ action metadata:
   handjob, ...) are bent so the palm reaches the partner's body part the way it would at reference
   height. The hand keeps its animated angle; the elbow swivels and the upper body leans a little to
   keep the wrist natural. Hand rules are in `anchors.json` (`handTargets`, `handActions`).
+- **Neck IK** (`[NeckIK]`, since 0.10.0): when the body offset can't line up a mouth with its target
+  (a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches it
+  (Neck a part, Head the rest, at most `fMaxAngle`, default 30 degrees). A kiss is shared, the taller
+  actor bending more. Kissing only by default; `bAllMouthRules = 1` adds oral, nipples and neck kisses.
+  Never on creatures or on the player in VR. Actors on the floor are turned when they sit up (head
+  `fUprightHeight` above the pelvis) or lie face down over the partner with the head off the floor
+  (`fFaceDown`, `fHeadRestHeight`); lying on the back, side or front with the head down, the head is left alone.
 
 ## Requirements
 
 - Skyrim SE 1.5.97 / AE 1.6.x / 1.7.x, or Skyrim VR 1.4.15 (experimental, see Compatibility)
 - SKSE64 (VR: SKSEVR)
 - Address Library for SKSE Plugins (VR: VR Address Library for SKSEVR)
-- OStim Standalone 7.5 or newer (VR: OStim Standalone VR on top of it)
+- OStim Standalone 7.3.5 or newer, 7.5+ recommended (VR: OStim Standalone VR on top of it). On 7.3.5, furniture detection and the test-scene start buttons are not available, and furniture scenes are aligned like floor scenes.
 - XPMSE or a compatible skeleton (standard bone names)
 - Optional: SKSE Menu Framework, for the in-game settings page (VR: plus ImGui VR Helper)
 - Optional, for creature scenes: OCreatures, with creature skeletons that have genital bones (e.g. BakaFactory Animated Beasts Cocks / MNC)
@@ -76,7 +83,7 @@ action metadata:
 
 **SexLab P+:** P+ scenes carry role tags per position and stage (`aVaginal` = penetrates, `pVaginal` = is penetrated, `bKissing`, `aOral`/`pOral`, ...), so on P+ the rules come from who does what (`sexlabPositionTags` in `anchors.json`) instead of being guessed; the nearest-contact check still applies. Stages without role tags fall back to the stage's tags. P+ keeps the scene state in its DLL, so the plugin asks for it through Papyrus calls (a frame or two later) and re-checks running scenes every 0.4 s, because P+ announces a new stage before it switches to it.
 
-**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it, and removes it afterwards. *Start on furniture* starts the OStim scene on the furniture under the crosshair (else the nearest one within ~10 m). The partner is the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. For SexLab you can load the animations (P+: the scenes that fit you and the partner) and pick one by name or tag. Useful for checking creature scenes without finding a partner.
+**Test scene:** the menu's *Test scene* section spawns a peaceful creature in front of you and starts an OStim or SexLab scene with it, and removes it afterwards. *Start on furniture* starts the OStim scene on the furniture under the crosshair (else the nearest one within ~10 m). The partner is the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. For SexLab you can load the animations (P+: the scenes that fit you and the partner) and pick one by name or tag. Useful for checking creature scenes without finding a partner. *Start this OStim scene* starts OStim directly at a scene id (the scene file name without `.json`; presets for kisses during sex), with the male in the male slot; if OStim navigates away right after the start, the plugin stops auto mode and warps back.
 
 `SKSE/Plugins/OStimAnchorAlign.ini` is re-read on every scene change, so you can edit it in game.
 The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log` (VR: `Documents/My Games/Skyrim VR/SKSE/OStimAnchorAlign.log`).
@@ -93,7 +100,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - **Fabulous Poser** and other skeleton editors: since 0.5.0 everything runs on the main thread in a fixed order, which should stop jitter and snapping back (untested with Fabulous Poser). The pause hotkey turns all corrections off.
 - **OStim Alignment Heel Fix**: not needed since 0.5.0. Running both would probably correct heels twice; if you keep it, set `bHeelAware = 0` and `bRestoreHeels = 0`.
 - **SexLab** (experimental): SexLab Framework 1.66 since 0.7.0 (rules guessed from animation tags, so less precise than with OStim; stages without fitting tags are left alone; tested in game with Billyy packs), SexLab P+ since 0.8.0 (rules from position role tags; tested in game with P+ 2.18.1 and Billyy 10.4 SLSB conversions, 2-actor human scenes; a user confirmed 0.9.3 on P+ 2.15.6, where the rules come from stage tags because 2.15 has no position role tags; 3P and creature scenes on P+ are untested). On P+, mods that replace `sslActorAlias.pex` with an SLSO build break P+'s scene start.
-- Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b; reported working on 1.7.104 by a user. OARE Size Difference (scenes made for a height difference) confirmed fixed with 0.9.4 by a user. Not tested: SE 1.5.97, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
+- Tested on AE 1.6.1170, XPMSE, OStim Standalone 7.5.1b; reported working on 1.7.104 by a user, and in VR with OStim Standalone 7.3.5 by a user. OARE Size Difference (scenes made for a height difference) confirmed fixed with 0.9.4 by a user. Not tested: SE 1.5.97, skeletons other than XPMSE. Creature scenes were tested with wolf, horse and Falmer (OCreatures 1.4, BakaFactory skeletons); others are untested.
 - **Skyrim VR (experimental, since 0.6.1)**: the same DLL works on VR 1.4.15 with OStim Standalone VR. Confirmed: it loads and runs every frame on the main thread, and a first in-game test by a user looks right. Keep OStim's **Disable Scaling ON** in VR too, or OStim rescales the actors anyway. The in-game menu works in VR with SKSE Menu Framework (which needs ImGui VR Helper there). Still little tested, especially scenes with the player. Reports (log + stage name) are very welcome.
 
 ## Limits
@@ -110,6 +117,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.10.0**: neck IK (`[NeckIK]`, menu: *Neck IK*): the neck and head turn so mouths meet where the body offset can't line them up (kisses during sex; standing, sitting and missionary kisses tested); fix: the knee of a lowered standing actor could flip backward for a moment when squatting down or standing up; test scene: start OStim directly at a scene id; OStim 7.3.5 listed as supported (confirmed in VR by a user)
 - **0.9.4**: OStim scenes made for a height difference keep it: the per-actor `"scale"` in the scene file (e.g. OARE Size Difference, 0.833) is used as the reference height (`bSceneScale`, menu: *Respect heights set by the scene*); scenes that give the male 1.03 (most OARE scenes) now also lower a 1.0-scaled partner slightly, which matches what OStim intends; set `bSceneScale = 0` for the old behaviour
 - **0.9.3**: fix: on SexLab P+ older than 2.16 (e.g. 2.15.x) every SexLab scene start crashed the game, because the plugin called a P+ function (`SexLabRegistry.GetPositionTags`) those versions don't have; Papyrus functions are now looked up before they are called, and missing ones are skipped with a warning in the log (rules then come from stage tags)
 - **0.9.2**: better logs for reports: the log starts with the setup (game runtime, SKSE, versions of OStim / SexLab / RaceMenu / TNG / OBody and similar DLLs, all loaded SKSE plugins, body / skeleton / scene related plugin files, custom skeleton, settings; settings are logged again when changed) and lists each actor when a scene starts (name, player, race, sex, scale, skeleton, anchor bones that fell back or are missing); README: what to send with a report

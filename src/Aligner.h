@@ -96,6 +96,25 @@ namespace OAA
 			float angle = 0.0f;  // log
 		};
 
+		// neck IK: Neck and Head turn so the mouth reaches what the body offset couldn't line up
+		struct NeckState
+		{
+			std::array<RE::NiPointer<RE::NiAVObject>, 2> bones;  // Neck, Head
+			RE::NiPointer<RE::NiAVObject> mouth;                 // contact point ("mouth" anchor, Head or below)
+			bool resolved = false;
+			bool written = false;
+			std::array<RE::NiMatrix3, 2> orig{}, wrote{};
+			RE::NiPoint3 delta{};     // smoothed mouth correction (world)
+			float weight = 0.0f;
+			float angle = 0.0f;       // log
+			float lastError = 0.0f;   // log
+			RE::NiPoint3 gap{};       // mouth - target at reference height (log)
+			std::string target;       // log
+			float torsoRise = 0.0f;   // lying actors: head z - pelvis z, x scale (log; NaN = not lying)
+			float faceZ = 0.0f;       // lying actors: vertical part of the face direction (log; NaN = unknown)
+			float headHeight = 0.0f;  // lying actors: head above floor/surface, x scale (log)
+		};
+
 		struct ActorState
 		{
 			RE::ActorHandle handle;
@@ -146,6 +165,7 @@ namespace OAA
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
 			std::array<ArmState, 2> arms;
 			SpineState spine;
+			NeckState neck;
 			std::unordered_map<std::string, std::vector<RE::NiPointer<RE::NiAVObject>>> targetCache;
 		};
 
@@ -202,6 +222,9 @@ namespace OAA
 		void UpdateArms(ThreadState& a_state, float a_delta);
 		static void ReleaseArm(ArmState& a_arm);
 		static void ReleaseSpine(SpineState& a_spine);
+		void UpdateNecks(ThreadState& a_state, float a_delta);
+		static void ReleaseNeck(NeckState& a_neck);
+		bool _neckLogged = false;
 		const std::vector<RE::NiPointer<RE::NiAVObject>>& HandTargets(ActorState& a_actor, const std::string& a_name);
 		bool _armLogged = false;
 		void SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel);

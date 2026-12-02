@@ -270,6 +270,24 @@ namespace OAA::UI
 			}
 			EndDisabled();
 
+			SeparatorText(T("Neck IK", "首のIK"));
+			Check("Turn the head so mouths meet", "首と頭を回して口を届かせる", "neckik", &g_cfg.neckIK);
+			Help("When the body correction can't line up the mouths (for example a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches. The player's head is never turned in VR.",
+				"体全体の補正だけでは口が合わないとき（セックス中のキスなど、腰が優先されるステージ）、首と頭を回して口を届かせます。VRではプレイヤーの頭は動かしません。");
+			BeginDisabled(!g_cfg.neckIK);
+			Check("Also other mouth actions (oral, nipples ...)", "キス以外の口の動作にも使う（オーラル、乳首など）", "neckall", &g_cfg.neckAllMouth);
+			Slider("Max neck/head turn (deg)", "首と頭の回転の上限（度）", "neckmax", &g_cfg.neckMaxAngle, 0.0f, 60.0f, "%.0f");
+			Slider("Touch distance", "触れているとみなす距離", "neckreach", &g_cfg.neckReach, 1.0f, 50.0f, "%.0f");
+			if (CollapsingHeader(L("Advanced", "詳細", "advneck").c_str())) {
+				Slider("Neck smoothing (s)", "首のなめらかさ（秒）", "necksmooth", &g_cfg.neckSmoothSeconds, 0.0f, 1.0f);
+				Slider("Upright: head above pelvis", "上体が起きているとみなす頭と腰の高さの差", "neckupright", &g_cfg.neckUpright, 0.0f, 80.0f, "%.0f");
+				Slider("Face down below", "顔が下向きとみなす値", "neckfacedown", &g_cfg.neckFaceDown, -1.0f, 1.0f, "%.2f");
+				Slider("Resting head height", "頭が床についているとみなす高さ", "neckrest", &g_cfg.neckHeadRest, 0.0f, 50.0f, "%.0f");
+				Help("Actors on the floor are turned when they sit up (head this far above the pelvis) or lie face down over the partner with the head off the floor. Lying on the back, side or front with the head on the floor, the head is left alone.",
+					"床にいる人は、上体が起きているとき（頭が腰よりこの値以上高い）か、相手に覆いかぶさって顔が下を向き、頭が床から離れているときだけ首を回します。仰向け・横向き・うつ伏せで頭が床についているときは動かしません。");
+			}
+			EndDisabled();
+
 			SeparatorText(T("Creatures", "クリーチャー"));
 			Check("Align creature scenes", "クリーチャーとのシーンも補正する", "creatures", &g_cfg.creatures);
 			Help("The creature is never moved or bent; only the human actors adapt to it (body, legs, hands). Off = creature scenes are left alone.",
@@ -342,6 +360,21 @@ namespace OAA::UI
 					if (Button(L("Start on furniture", "家具でシーン開始", "teststartfurn").c_str())) {
 						TestScene::StartOnFurniture();
 					}
+				}
+				if (Bridge::IsConnected()) {
+					// start straight at a given OStim scene (stages that are hard to navigate to)
+					static char ostimScene[96] = "";
+					static int preset = 0;
+					static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss" };
+					if (Combo(L("OStim scene preset (kiss during sex)", "OStimシーンのプリセット（セックス中のキス）", "ostimpreset").c_str(), &preset, kPresets, 5) && preset > 0) {
+						strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
+					}
+					InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
+					if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
+						TestScene::Start(TestScene::Framework::kOStim, ostimScene);
+					}
+					Help("Starts OStim directly at this scene id (the scene file name without .json), with the same partner as \"Start scene\". The male is put in the male slot.",
+						"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");
 				}
 				static std::string slAnim;  // picked SexLab animation (empty = random)
 				if (SexLab::IsConnected()) {

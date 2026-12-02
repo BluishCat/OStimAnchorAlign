@@ -528,6 +528,253 @@ namespace OAA
 		a_spine.angle = 0.0f;
 	}
 
+	void Aligner::ReleaseNeck(NeckState& a_neck)
+	{
+		if (a_neck.written) {
+			bool same = true;
+			for (size_t b = 0; b < 2 && same; ++b) {
+				if (!a_neck.bones[b]) {
+					continue;
+				}
+				const auto& m = a_neck.bones[b]->local.rotate;
+				for (int r = 0; r < 3 && same; ++r) {
+					for (int c = 0; c < 3; ++c) {
+						if (std::fabs(m.entry[r][c] - a_neck.wrote[b].entry[r][c]) > 1e-5f) {
+							same = false;
+							break;
+						}
+					}
+				}
+			}
+			// only undo if the animation hasn't re-posed the neck since (paused animation)
+			if (same) {
+				for (size_t b = 0; b < 2; ++b) {
+					if (a_neck.bones[b]) {
+						a_neck.bones[b]->local.rotate = a_neck.orig[b];
+					}
+				}
+				if (a_neck.bones[0]) {
+					RE::NiUpdateData ud{};
+					a_neck.bones[0]->Update(ud);
+				}
+			}
+		}
+		a_neck.written = false;
+		a_neck.angle = 0.0f;
+	}
+
+	void Aligner::UpdateNecks(ThreadState& a_state, float a_delta)
+	{
+		static const std::array<RE::BSFixedString, 2> kNeck{ RE::BSFixedString{ "NPC Neck [Neck]" }, RE::BSFixedString{ "NPC Head [Head]" } };
+		const auto& cfg = a_state.settings;
+		const bool active = cfg.enabled && cfg.neckIK && !IsPaused();
+		const size_t n = a_state.actors.size();
+		const bool vr = REL::Module::IsVR();
+
+		// 1. undo last frame's edit where the animation didn't overwrite it, and remember the pose
+		for (auto& a : a_state.actors) {
+			if (a.creature || !a.root) {
+				continue;
+			}
+			auto& nk = a.neck;
+			if (!nk.resolved) {
+				nk.resolved = true;
+				auto neck = a.root->GetObjectByName(kNeck[0]);
+				auto head = a.root->GetObjectByName(kNeck[1]);
+				if (neck && head && neck->parent && head->parent && LegIK::IsAncestorOf(neck, head)) {
+					nk.bones[0].reset(neck);
+					nk.bones[1].reset(head);
+					// the mouth anchor must turn with the head, or turning it can't move the mouth
+					if (auto m = FindBone(a, "mouth"s, _anchors); m && (m == head || LegIK::IsAncestorOf(head, m))) {
+						nk.mouth.reset(m);
+					}
+				}
+			}
+			ReleaseNeck(nk);
+			for (size_t b = 0; b < 2; ++b) {
+				if (nk.bones[b]) {
+					nk.orig[b] = nk.bones[b]->local.rotate;
+				}
+			}
+		}
+
+		// world position the bone would have if its actor had reference height (and no offset of ours)
+		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
+			const auto rootP = s.root->world.translate;
+			return rootP + (p - s.currentWorld - rootP - s.heelWorld) / s.RefRatio();
+		};
+		// the player's head is the headset in VR. An actor classed as lying (which also covers sitting
+		// on the floor and riding) is skipped only when the body is horizontal (head not much higher
+		// than the pelvis) AND the face doesn't point down: lying on the back or the side, the head
+		// rests on the floor/pillow and must not be lifted off it. Horizontal with the face down and
+		// the head well off the floor/surface = on top of the partner (missionary), the head is free;
+		// face down with the head near the floor = lying prone, left alone too.
+		auto headResting = [&](const ActorState& a) {
+			auto& nk = const_cast<ActorState&>(a).neck;
+			nk.torsoRise = std::numeric_limits<float>::quiet_NaN();
+			nk.faceZ = std::numeric_limits<float>::quiet_NaN();
+			nk.headHeight = std::numeric_limits<float>::quiet_NaN();
+			if (!a.lying) {
+				return false;
+			}
+			const auto head = nk.bones[1]->world.translate;
+			if (const auto pelvis = a.root->GetObjectByName(kPelvis)) {
+				nk.torsoRise = (head.z - pelvis->world.translate.z) / a.height;
+			}
+			if (nk.mouth.get() != nk.bones[1].get()) {  // the mouth node sits in front of the face
+				auto f = nk.mouth->world.translate - head;
+				if (const float len = f.Length(); len > 0.01f) {
+					nk.faceZ = f.z / len;
+				}
+			}
+			if (!std::isnan(nk.torsoRise) && nk.torsoRise >= cfg.neckUpright) {
+				return false;  // sitting / riding: upright torso
+			}
+			// head above the floor, or the surface under the body when it was measured (bed, table)
+			float floor = a.root->world.translate.z;
+			if (a.probed) {
+				for (size_t k = 4; k < a.surface.size(); ++k) {  // pelvis, chest
+					if (!std::isnan(a.surface[k])) {
+						floor = std::max(floor, a.surface[k]);
+					}
+				}
+			}
+			nk.headHeight = (head.z - floor) / a.height;
+			if (!std::isnan(nk.faceZ) && nk.faceZ <= cfg.neckFaceDown && nk.headHeight >= cfg.neckHeadRest) {
+				return false;  // face down over the partner (not lying prone with the head on the floor)
+			}
+			return true;
+		};
+		auto eligible = [&](size_t i) {
+			const auto& a = a_state.actors[i];
+			return !a.creature && a.neck.mouth && a.neck.bones[0] && !(vr && a.isPlayer) && !headResting(a);
+		};
+
+		// 2. per actor: the nearest mouth rule in use this stage (in reference space) and the move of
+		// the mouth that would restore the animated relation. Kissing (mouth to mouth) is shared, the
+		// taller actor bending more; other mouth rules are done by the mouth's owner alone.
+		std::vector<RE::NiPoint3> move(n), gaps(n);
+		std::vector<float> best(n, 1e9f);
+		std::vector<const std::string*> names(n, nullptr);
+		if (active) {
+			for (size_t ci = 0; ci < a_state.constraints.size(); ++ci) {
+				const auto& c = a_state.constraints[ci];
+				if (c.anchorA != "mouth") {
+					continue;
+				}
+				const bool mutual = c.anchorB == "mouth";
+				if (!mutual && !cfg.neckAllMouth) {
+					continue;
+				}
+				// SexLab candidates: only the ones picked this frame
+				if (c.group >= 0 && (ci >= a_state.pickedLast.size() || !a_state.pickedLast[ci])) {
+					continue;
+				}
+				const size_t ia = static_cast<size_t>(c.a), ib = static_cast<size_t>(c.b);
+				if (ia >= n || ib >= n || ia == ib) {
+					continue;
+				}
+				auto& A = a_state.actors[ia];
+				auto& B = a_state.actors[ib];
+				const bool ea = eligible(ia);
+				const bool eb = mutual && eligible(ib);
+				if ((!ea && !eb) || !A.root || !B.root) {
+					continue;
+				}
+				RE::NiAVObject* pa = A.neck.mouth ? A.neck.mouth.get() : FindBone(A, c.anchorA, _anchors);
+				RE::NiAVObject* pb = (mutual && B.neck.mouth) ? B.neck.mouth.get() : FindBone(B, c.anchorB, _anchors);
+				if (!pa || !pb) {
+					continue;
+				}
+				const auto gap = ref(A, pa->world.translate) - ref(B, pb->world.translate);
+				const float d = gap.Length();
+				// where A's mouth should be: the reference gap, scaled with the target's size
+				const auto r = pb->world.translate + gap * B.RefRatio() - pa->world.translate;
+				float sa = 1.0f, sb = 0.0f;
+				if (mutual) {
+					if (ea && eb) {
+						const float ha = A.height * A.height, hb = B.height * B.height;
+						sa = ha / (ha + hb);
+						sb = 1.0f - sa;
+					} else if (!ea) {
+						sa = 0.0f;
+						sb = 1.0f;
+					}
+				}
+				if (ea && sa > 0.0f && d < best[ia]) {
+					best[ia] = d;
+					move[ia] = r * sa;
+					gaps[ia] = gap;
+					names[ia] = &c.action;
+				}
+				if (eb && sb > 0.0f && d < best[ib]) {
+					best[ib] = d;
+					move[ib] = r * -sb;
+					gaps[ib] = gap * -1.0f;
+					names[ib] = &c.action;
+				}
+			}
+		}
+
+		// 3. smooth, then swing Neck (part of the way) and Head (the rest) toward the goal
+		const float alpha = cfg.neckSmoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.neckSmoothSeconds);
+		const float maxA = cfg.neckMaxAngle * 0.0174533f;
+		for (size_t i = 0; i < n; ++i) {
+			auto& A = a_state.actors[i];
+			auto& nk = A.neck;
+			if (A.creature || !nk.mouth || !nk.bones[0]) {
+				continue;
+			}
+			const float reach = cfg.neckReach * A.height;
+			const float wanted = names[i] ? std::clamp((1.5f * reach - best[i]) / (0.5f * reach), 0.0f, 1.0f) : 0.0f;
+			if (wanted > 0.0f) {
+				nk.delta += (move[i] - nk.delta) * alpha;
+				nk.target = *names[i];
+				nk.gap = gaps[i];
+			}
+			nk.weight += (wanted - nk.weight) * alpha;
+			const auto mouth = nk.mouth->world.translate;
+			if (!LegIK::Finite(mouth) || !LegIK::Finite(nk.delta) || !std::isfinite(nk.weight)) {
+				if (!A.nanLogged) {
+					A.nanLogged = true;
+					logger::warn("thread {} actor {:08X}: non-finite mouth target '{}' dropped", a_state.threadID, A.formID, nk.target);
+				}
+				nk.delta = {};
+				nk.weight = 0.0f;
+				continue;
+			}
+			if (!eligible(i)) {
+				nk.weight = 0.0f;
+				nk.delta = {};
+				continue;
+			}
+			if (nk.weight <= 0.01f) {
+				if (wanted <= 0.0f) {  // faded out; a weight still rising is kept
+					nk.weight = 0.0f;
+					nk.delta = {};
+				}
+				continue;
+			}
+			const auto goal = mouth + nk.delta * nk.weight;
+			if ((goal - mouth).Length() < 0.2f || maxA <= 0.0f) {
+				continue;
+			}
+			float total = LegIK::SwingToward(nk.bones[0].get(), mouth, goal, 0.4f, maxA * 0.4f);
+			total += LegIK::SwingToward(nk.bones[1].get(), nk.mouth->world.translate, goal, 1.0f, maxA - total);
+			nk.lastError = (goal - nk.mouth->world.translate).Length();
+			for (size_t b = 0; b < 2; ++b) {
+				nk.wrote[b] = nk.bones[b]->local.rotate;
+			}
+			nk.written = true;
+			nk.angle = total;
+			if (!_neckLogged) {
+				_neckLogged = true;
+				logger::info("neck IK applied for the first time (actor {:08X}, rule '{}', shift {:.1f}, turn {:.0f} deg, remaining error {:.2f})", A.formID,
+					nk.target, (goal - mouth).Length(), total * 57.3f, nk.lastError);
+			}
+		}
+	}
+
 	const std::vector<RE::NiPointer<RE::NiAVObject>>& Aligner::HandTargets(ActorState& a_actor, const std::string& a_name)
 	{
 		if (auto it = a_actor.targetCache.find(a_name); it != a_actor.targetCache.end()) {
@@ -632,6 +879,8 @@ namespace OAA
 		}
 		ReleaseSpine(a_actor.spine);
 		a_actor.spine = SpineState{};
+		ReleaseNeck(a_actor.neck);
+		a_actor.neck = NeckState{};
 		if (!a_actor.written || !a_actor.npcNode) {
 			return;
 		}
@@ -1761,6 +2010,8 @@ namespace OAA
 			}
 		}
 
+		// neck before arms: hands that touch the partner's head then follow the turned head
+		UpdateNecks(a_state, a_delta);
 		UpdateArms(a_state, a_delta);
 
 		if (cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
@@ -1849,6 +2100,13 @@ namespace OAA
 								Fmt(a.arms[k].delta), Fmt(a.arms[k].gap), a.arms[k].lastError);
 							s += std::format("[swivel={:.0f} wrist={:.0f} lean={:.0f}]", a.arms[k].swivel * 57.3f, a.arms[k].wristBend * 57.3f, a.spine.angle * 57.3f);
 						}
+					}
+					if (a.lying && !std::isnan(a.neck.torsoRise)) {
+						s += std::format(" torso={:.1f} face={:+.2f} head={:.1f}", a.neck.torsoRise, a.neck.faceZ, a.neck.headHeight);
+					}
+					if (a.neck.weight > 0.0f) {
+						s += std::format(" neck->{}(w={:.2f} shift={} gap={} turn={:.0f} err={:.1f})", a.neck.target, a.neck.weight, Fmt(a.neck.delta),
+							Fmt(a.neck.gap), a.neck.angle * 57.3f, a.neck.lastError);
 					}
 					std::scoped_lock ikLock(_ikLock);
 					if (auto it = _ik.find(a.formID); it != _ik.end()) {

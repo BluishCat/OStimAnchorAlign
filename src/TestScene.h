@@ -25,6 +25,7 @@ namespace OAA::TestScene
 	// the nearest creature within ~20 m)
 	// a_animation: SexLab only; 1.6x = exact registered animation name, P+ = scene id;
 	// empty = SexLab picks
+	// a_animation for OStim: scene id to start at (empty = OStim picks)
 	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
 	// OStim scene with the partner on the furniture under the crosshair (else the nearest one)
 	void StartOnFurniture();

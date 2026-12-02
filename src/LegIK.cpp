@@ -35,10 +35,10 @@ namespace OAA::LegIK
 
 		struct LegNames
 		{
-			RE::BSFixedString thigh, calf, foot;
+			RE::BSFixedString thigh, calf, foot, toe;
 		};
-		const std::array<LegNames, 2> kLegs{ LegNames{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]" },
-			LegNames{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" } };
+		const std::array<LegNames, 2> kLegs{ LegNames{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]", "NPC L Toe0 [LToe0]" },
+			LegNames{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]", "NPC R Toe0 [RToe0]" } };
 
 		float Len(const RE::NiPoint3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 
@@ -170,12 +170,35 @@ namespace OAA::LegIK
 			const float d = std::clamp(dRaw, std::fabs(a - b) + 0.01f, a + b - 0.01f);
 			const auto u = HT / dRaw;
 
-			// bend plane: keep the knee pointing where the animation points it
-			auto p = (K - H) - u * (K - H).Dot(u);
-			if (Len(p) < 0.05f * a) {
-				p = forward - u * forward.Dot(u);
+			// bend plane: keep the knee pointing where the animation points it. Measure the animated
+			// bend against the animated hip->foot line (not the new target line), and only trust it
+			// as far as the leg is clearly bent: a nearly straight leg (standing up / starting to
+			// squat) has an unreliable bend side, and taking it as is let the knee flip backward for
+			// a moment. A knee never points against the foot, so the toe direction (else the actor's
+			// forward) is the hint the animated bend is blended with and checked against.
+			const auto u0 = Norm(F - H);
+			const auto bendAnim = (K - H) - u0 * (K - H).Dot(u0);
+			RE::NiPoint3 hint = forward;
+			if (const auto toe = a_root->GetObjectByName(kLegs[leg].toe); toe && IsAncestor(foot, toe)) {
+				if (const auto t = toe->world.translate - F; Len(t) > 0.5f) {
+					hint = Norm(t);
+				}
 			}
-			p = Norm(p);
+			auto hintP = hint - u * hint.Dot(u);
+			if (Len(hintP) < 0.05f) {
+				hintP = forward - u * forward.Dot(u);
+			}
+			hintP = Norm(hintP);
+			auto animP = bendAnim - u * bendAnim.Dot(u);
+			float trust = std::clamp(Len(animP) / (0.15f * a), 0.0f, 1.0f);
+			animP = Norm(animP);
+			if (animP.Dot(hintP) < 0.0f) {
+				trust = 0.0f;  // bent against the foot: noise around a straight leg
+			}
+			auto p = Norm(animP * trust + hintP * (1.0f - trust));
+			if (Len(p) < 0.5f) {
+				p = hintP;
+			}
 
 			const float cosA = std::clamp((a * a + d * d - b * b) / (2.0f * a * d), -1.0f, 1.0f);
 			const float sinA = std::sqrt(std::max(0.0f, 1.0f - cosA * cosA));

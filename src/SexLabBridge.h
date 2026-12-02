@@ -15,6 +15,8 @@ namespace OAA::SexLab
 	void OnDataLoaded();
 
 	bool IsConnected();
+	// Papyrus global call (any script), skipped when the function doesn't exist. Main thread.
+	bool CallPapyrusStatic(const char* a_class, const char* a_fn, RE::BSScript::IFunctionArguments* a_args);
 	// SexLab P+ (scenes and stages by string id, SexLabRegistry) instead of SexLab 1.6x
 	bool IsPPlus();
 

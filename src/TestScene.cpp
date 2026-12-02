@@ -178,6 +178,34 @@ namespace OAA::TestScene
 		});
 	}
 
+	namespace
+	{
+		// OStim (auto mode, other mods) can navigate away from a scene started by id within the first
+		// second; keep it there for a while: stop auto mode and warp back when it left
+		void HoldScene(int32_t a_id, std::string a_scene)
+		{
+			std::string lower = a_scene;
+			std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			std::thread([a_id, a_scene, lower]() {
+				auto fixes = std::make_shared<int>(0);
+				for (int step = 0; step < 30; ++step) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(500));
+					SKSE::GetTaskInterface()->AddTask([a_id, a_scene, lower, fixes, step]() {
+						const auto now = Bridge::CurrentNode(a_id);
+						if (now.empty() || now == lower || *fixes >= 5) {
+							return;
+						}
+						++*fixes;
+						logger::info("test scene: thread {} left '{}' for '{}' after {:.1f} s; stopping auto mode and warping back ({}/5)", a_id, a_scene, now,
+							(step + 1) * 0.5f, *fixes);
+						SexLab::CallPapyrusStatic("OThread", "StopAutoMode", RE::MakeFunctionArguments(int32_t(a_id)));
+						SexLab::CallPapyrusStatic("OThread", "WarpTo", RE::MakeFunctionArguments(int32_t(a_id), RE::BSFixedString(a_scene), false));
+					});
+				}
+			}).detach();
+		}
+	}
+
 	void Start(Framework a_framework, std::string a_animation)
 	{
 		SKSE::GetTaskInterface()->AddTask([a_framework, a_animation]() {
@@ -214,15 +242,30 @@ namespace OAA::TestScene
 				}).detach();
 				return;
 			}
-			// creature first: OCreatures scenes have the creature as actor 0
-			const int32_t id = Bridge::StartScene({ partner, player });
-			const auto who = std::format("{} ({}{}{})", Describe(partner), how, partner->IsInCombat() ? ", in combat" : "",
-				partner->IsHostileToActor(player) ? ", hostile" : "");
+			// creature first: OCreatures scenes have the creature as actor 0; in human scenes the
+			// male is actor 0 (MF scene ids)
+			std::vector<RE::Actor*> order{ partner, player };
+			if (!IsCreature(partner)) {
+				auto female = [](RE::Actor* a) { const auto b = a->GetActorBase(); return b && b->GetSex() == RE::SEX::kFemale; };
+				if (female(partner) && !female(player)) {
+					order = { player, partner };
+				}
+			}
+			const int32_t id = a_animation.empty() ? Bridge::StartScene(order) : Bridge::StartSceneAt(order, a_animation);
+			const auto who = std::format("{} ({}{}{}){}", Describe(partner), how, partner->IsInCombat() ? ", in combat" : "",
+				partner->IsHostileToActor(player) ? ", hostile" : "", a_animation.empty() ? ""s : std::format(", scene '{}'", a_animation));
+			if (id == -2) {
+				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_animation));
+				return;
+			}
 			if (id < 0) {
 				SetStatus(std::format("OStim refused to start a scene with {}", who));
 				return;
 			}
 			SetStatus(std::format("start requested: thread {} with {}", id, who));
+			if (!a_animation.empty()) {
+				HoldScene(id, a_animation);
+			}
 			// OStim can still drop the request later (no fitting scene, actor busy, ...): check back
 			std::thread([id, who]() {
 				std::this_thread::sleep_for(std::chrono::seconds(6));

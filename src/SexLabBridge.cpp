@@ -844,6 +844,11 @@ namespace OAA::SexLab
 		logger::info("SexLab.esm is active ({})", g_pplus ? "SexLab P+" : "SexLab 1.6x");
 	}
 
+	bool CallPapyrusStatic(const char* a_class, const char* a_fn, RE::BSScript::IFunctionArguments* a_args)
+	{
+		return CallStatic(a_class, a_fn, a_args, {});
+	}
+
 	bool IsConnected() { return g_connected; }
 
 	bool IsPPlus() { return g_pplus; }
