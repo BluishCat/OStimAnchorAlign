@@ -33,10 +33,12 @@ namespace OAA::LegIK
 	// when the chain is straight) and the end's world orientation. Returns the remaining distance.
 	// a_endFollow: 0 = the end keeps its animated world orientation, 1 = it turns with the lower bone.
 	// a_maxEndAngle (radians): the end never deviates more than this from its animated orientation
-	// relative to the lower bone (keeps wrists from bending unnaturally).
+	// relative to the lower bone (keeps wrists from bending unnaturally). The deviation is split into
+	// bend (swing) and twist around the forearm: a_twistKeep (0..1) is the share of the twist kept.
+	// a_wristAngle / a_twistAngle receive the bend and twist the animated orientation would need.
 	float Reach(RE::NiAVObject* a_upper, RE::NiAVObject* a_lower, RE::NiAVObject* a_end, const RE::NiPoint3& a_target,
 		const RE::NiPoint3& a_fallbackPole, float a_endFollow = 0.0f, float a_maxEndAngle = 4.0f, float a_swivel = 0.0f,
-		float* a_wristAngle = nullptr);
+		float* a_wristAngle = nullptr, float a_twistKeep = 1.0f, float* a_twistAngle = nullptr);
 
 	bool IsAncestorOf(RE::NiAVObject* a_ancestor, RE::NiAVObject* a_node);
 

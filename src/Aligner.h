@@ -85,6 +85,10 @@ namespace OAA
 			RE::NiPoint3 gap{};  // hand - target at reference height (log)
 			float swivel = 0.0f;
 			float wristBend = 0.0f;
+			float wristTwist = 0.0f;  // log: twist the animated hand orientation would need
+			bool engaged = false;     // touching (hysteresis: engage within reach, let go beyond release)
+			bool unsafeSkin = false;  // a worn mesh skins this arm through transforms we can't move (see SkinBlocksArm)
+			float skinCheckTimer = 0.0f;
 		};
 
 		struct SpineState

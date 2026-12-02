@@ -48,6 +48,9 @@ action metadata:
   handjob, ...) are bent so the palm reaches the partner's body part the way it would at reference
   height. The hand keeps its animated angle; the elbow swivels and the upper body leans a little to
   keep the wrist natural. Hand rules are in `anchors.json` (`handTargets`, `handActions`).
+  Arms whose worn meshes can't follow a bent arm (the vanilla male body, vanilla hands, many vanilla
+  outfits) are left as animated (`bSkipUnfollowableMeshes`); with PPA (Penetration Physics) installed,
+  handjob hands only move onto the shaft line and PPA bends the shaft to them (`bYieldPenisToPPA`).
 - **Neck IK** (`[NeckIK]`, since 0.10.0): when the body offset can't line up a mouth with its target
   (a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches it
   (Neck a part, Head the rest, at most `fMaxAngle`, default 30 degrees). A kiss is shared, the taller
@@ -117,6 +120,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.10.2**: fix: arm IK stretched and tore the forearm and fingers on the vanilla male body, vanilla hands and many vanilla outfits (they skin the arm through bones arm IK can't move): such arms are now left as animated (`bSkipUnfollowableMeshes`); fix: with PPA (Penetration Physics), the penis wandered about during handjobs (arm IK and PPA chased each other): the hand now only moves onto the shaft line and PPA bends the shaft to it (`bYieldPenisToPPA`); fix: knees could turn inward in deep / reverse squats (0.10.1 discarded the animation's knee direction when it disagreed with the toes); a touching hand now either touches or follows the animation (no hand stopping halfway, e.g. at the neck; `fReleaseDistance`); the hand no longer keeps the animation's wrist twist (`fWristTwist`)
 - **0.10.1**: fix: a lowered standing actor's knees could stay bent backward for the whole stage (the 0.10.0 knee fix looked for the wrong toe bone name and fell back to the actor's facing, which OStim can turn away from the body; reported with an Amorous Adventures standing kiss)
 - **0.10.0**: neck IK (`[NeckIK]`, menu: *Neck IK*): the neck and head turn so mouths meet where the body offset can't line them up (kisses during sex; standing, sitting and missionary kisses tested); fix: the knee of a lowered standing actor could flip backward for a moment when squatting down or standing up; test scene: start OStim directly at a scene id; OStim 7.3.5 listed as supported (confirmed in VR by a user)
 - **0.9.4**: OStim scenes made for a height difference keep it: the per-actor `"scale"` in the scene file (e.g. OARE Size Difference, 0.833) is used as the reference height (`bSceneScale`, menu: *Respect heights set by the scene*); scenes that give the male 1.03 (most OARE scenes) now also lower a 1.0-scaled partner slightly, which matches what OStim intends; set `bSceneScale = 0` for the old behaviour

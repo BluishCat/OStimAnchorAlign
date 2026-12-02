@@ -17,6 +17,60 @@ namespace OAA
 		// probed bones: kSupportBones (0-3), then pelvis (4) and chest (5)
 		constexpr size_t kProbePelvis = 4, kProbeChest = 5;
 
+		// Some meshes (the vanilla male body's forearms, vanilla hands' fingers, many vanilla outfits)
+		// skin part of the arm through bone slots that aren't skeleton nodes: the renderer reads a
+		// transform we can't move, so bending the arm stretches and tears that skin. Returns the name of
+		// the first worn mesh with such a slot near this arm (forearm or hand), or empty if the arm is safe.
+		std::string SkinBlocksArm(RE::NiAVObject* a_root, RE::NiAVObject* a_forearm, RE::NiAVObject* a_hand)
+		{
+			if (!a_root || !a_forearm || !a_hand || REL::Module::IsVR()) {
+				return {};  // NiSkinData layout differs on VR; not checked there
+			}
+			const float radius = 9.0f * std::max(a_hand->world.scale, 0.1f);
+			std::string found;
+			std::function<void(RE::NiAVObject*)> walk = [&](RE::NiAVObject* o) {
+				if (!o || !found.empty()) {
+					return;
+				}
+				if (auto g = o->AsGeometry(); g && g->GetAppCulled() == false) {
+					auto* sk = g->GetGeometryRuntimeData().skinInstance.get();
+					if (sk && sk->skinData && sk->bones && sk->boneWorldTransforms) {
+						// NiSkinData::bones (+0x58 on flat runtimes)
+						const auto nb = *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<std::uintptr_t>(sk->skinData.get()) + 0x58);
+						for (std::uint32_t bi = 0; nb <= 512 && bi < nb; ++bi) {
+							const auto* wt = sk->boneWorldTransforms[bi];
+							if (sk->bones[bi] || !wt) {
+								continue;
+							}
+							if ((wt->translate - a_forearm->world.translate).Length() < radius || (wt->translate - a_hand->world.translate).Length() < radius) {
+								found = g->name.c_str() ? g->name.c_str() : "?";
+								return;
+							}
+						}
+					}
+				}
+				if (auto nd = o->AsNode()) {
+					for (auto& ch : nd->GetChildren()) {
+						walk(ch.get());
+					}
+				}
+			};
+			walk(a_root);
+			return found;
+		}
+
+		bool PPALoaded()
+		{
+			static const bool loaded = [] {
+				const bool l = GetModuleHandleW(L"AccuratePenetration.dll") != nullptr;
+				if (l) {
+					logger::info("PPA (AccuratePenetration.dll) is loaded: handjob hands go to the nearest point on the shaft line, PPA bends the shaft to them ([ArmIK] bYieldPenisToPPA)");
+				}
+				return l;
+			}();
+			return loaded;
+		}
+
 		bool IsBodyLayer(RE::COL_LAYER a_layer)
 		{
 			using L = RE::COL_LAYER;
@@ -978,6 +1032,25 @@ namespace OAA
 					continue;
 				}
 				ReleaseArm(arm);
+				if (cfg.skipUnboundSkin) {
+					// re-check now and then: outfits change during scenes (undressing)
+					arm.skinCheckTimer -= a_delta;
+					if (arm.skinCheckTimer <= 0.0f) {
+						arm.skinCheckTimer = 1.0f;
+						const auto mesh = SkinBlocksArm(a.root, arm.lower.get(), arm.end.get());
+						if (!mesh.empty() != arm.unsafeSkin) {
+							arm.unsafeSkin = !mesh.empty();
+							if (arm.unsafeSkin) {
+								logger::info("actor {:08X} {} arm: arm IK off, mesh '{}' skins the arm through bones arm IK can't move (bending it would stretch the skin)",
+									a.formID, k ? "right" : "left", mesh);
+							} else {
+								logger::info("actor {:08X} {} arm: arm IK back on (no unmovable skin bones near the arm)", a.formID, k ? "right" : "left");
+							}
+						}
+					}
+				} else {
+					arm.unsafeSkin = false;
+				}
 				arm.origU = arm.upper->local.rotate;
 				arm.origL = arm.lower->local.rotate;
 				arm.origE = arm.end->local.rotate;
@@ -1023,7 +1096,43 @@ namespace OAA
 							continue;
 						}
 						auto& Bt = a_state.actors[hr.b];
-						for (const auto& bone : HandTargets(Bt, hr.target)) {
+						// PPA (AccuratePenetration) bends the shaft toward a gripping hand; aiming the hand at
+						// a shaft bone as well made both chase each other (penis wandering about). With PPA,
+						// the hand goes to the nearest point on the base->tip line instead: only the offset
+						// sideways from the shaft is removed, so when PPA has turned the shaft to the hand the
+						// target is the hand itself (no chase), and any shaft length or angle still gets a grip.
+						if (hr.target == "penis" && cfg.yieldPenisToPPA && PPALoaded() && Bt.root) {
+							static const RE::BSFixedString kGenBase{ "NPC Genitals01 [Gen01]" };
+							static const std::array<RE::BSFixedString, 3> kGenTip{ RE::BSFixedString{ "NPC Genitals06 [Gen06]" },
+								RE::BSFixedString{ "NPC Genitals05 [Gen05]" }, RE::BSFixedString{ "NPC Genitals04 [Gen04]" } };
+							auto* base = Bt.root->GetObjectByName(kGenBase);
+							RE::NiAVObject* tip = nullptr;
+							for (const auto& nm : kGenTip) {
+								if ((tip = Bt.root->GetObjectByName(nm)) != nullptr) {
+									break;
+								}
+							}
+							if (base && tip) {
+								const auto B0 = base->world.translate, T0 = tip->world.translate;
+								const auto axis = T0 - B0;
+								const float len2 = axis.Dot(axis);
+								if (len2 > 1e-4f) {
+									const float t = std::clamp((handPos - B0).Dot(axis) / len2, 0.0f, 1.0f);
+									const auto onShaft = B0 + axis * t;
+									const float d = (handPos - onShaft).Length();
+									if (d < best) {
+										best = d;
+										desired = onShaft;
+										target = &hr.target;
+										arm.gap = handPos - onShaft;
+										arm.targetBone.reset(t < 0.5f ? base : tip);
+									}
+									continue;
+								}
+							}
+						}
+						const auto& targets = HandTargets(Bt, hr.target);
+						for (const auto& bone : targets) {
 							const auto tp = bone->world.translate;
 							const auto gap = handRef - ref(Bt, tp);
 							const float d = gap.Length();
@@ -1044,8 +1153,15 @@ namespace OAA
 						}
 					}
 				}
+				// touching or not, with hysteresis: a distance-graded weight left the hand halfway when the
+				// animation moved it off the target (a hand travelling cheek -> breast stopped at the neck)
 				const float reach = cfg.handReach * A.height;
-				const float wanted = target ? std::clamp((1.5f * reach - best) / (0.5f * reach), 0.0f, 1.0f) : 0.0f;
+				if (!target || arm.unsafeSkin || best > cfg.handRelease * reach) {
+					arm.engaged = false;
+				} else if (best < reach) {
+					arm.engaged = true;
+				}
+				const float wanted = arm.engaged ? 1.0f : 0.0f;
 				auto raw = desired - handPos;
 				const float maxShift = cfg.maxHandShift * A.height;
 				if (const float len = raw.Length(); len > maxShift && len > 0.0f) {
@@ -1145,9 +1261,9 @@ namespace OAA
 			constexpr int kSteps = 4;
 			for (int si = -kSteps; si <= kSteps; ++si) {
 				const float sw = range * static_cast<float>(si) / kSteps;
-				float bend = 0.0f;
-				LegIK::Reach(arm.upper.get(), arm.lower.get(), arm.end.get(), wristStart, j.pole, cfg.wristFollow, maxWrist, sw, &bend);
-				bend += 0.15f * std::fabs(sw);  // prefer the animated elbow when it's about equal
+				float bend = 0.0f, twist = 0.0f;
+				LegIK::Reach(arm.upper.get(), arm.lower.get(), arm.end.get(), wristStart, j.pole, cfg.wristFollow, maxWrist, sw, &bend, cfg.wristTwist, &twist);
+				bend += twist + 0.15f * std::fabs(sw);  // prefer the animated elbow when it's about equal
 				if (bend < bestBend) {
 					bestBend = bend;
 					bestSwivel = sw;
@@ -1159,7 +1275,8 @@ namespace OAA
 				if (it > 0) {
 					resetPose();
 				}
-				LegIK::Reach(arm.upper.get(), arm.lower.get(), arm.end.get(), wristTarget, j.pole, cfg.wristFollow, maxWrist, bestSwivel, &arm.wristBend);
+				LegIK::Reach(arm.upper.get(), arm.lower.get(), arm.end.get(), wristTarget, j.pole, cfg.wristFollow, maxWrist, bestSwivel, &arm.wristBend,
+					cfg.wristTwist, &arm.wristTwist);
 				const auto miss = j.desired - palm(arm);
 				arm.lastError = miss.Length();
 				if (arm.lastError < 0.3f) {
@@ -2098,7 +2215,8 @@ namespace OAA
 						if (a.arms[k].weight > 0.0f) {
 							s += std::format(" {}hand->{}(w={:.2f} shift={} gap={} err={:.1f})", k ? "R" : "L", a.arms[k].target, a.arms[k].weight,
 								Fmt(a.arms[k].delta), Fmt(a.arms[k].gap), a.arms[k].lastError);
-							s += std::format("[swivel={:.0f} wrist={:.0f} lean={:.0f}]", a.arms[k].swivel * 57.3f, a.arms[k].wristBend * 57.3f, a.spine.angle * 57.3f);
+							s += std::format("[swivel={:.0f} wrist={:.0f} twist={:.0f} lean={:.0f}]", a.arms[k].swivel * 57.3f, a.arms[k].wristBend * 57.3f,
+								a.arms[k].wristTwist * 57.3f, a.spine.angle * 57.3f);
 						}
 					}
 					if (a.lying && !std::isnan(a.neck.torsoRise)) {

@@ -46,6 +46,10 @@ namespace OAA
 		float wristFollow = 0.0f;
 		float maxWristAngle = 45.0f;
 		float elbowSwivel = 60.0f;
+		float wristTwist = 0.0f;   // share of the animated wrist twist the hand keeps
+		float handRelease = 1.3f;  // a touching hand lets go when it's this many x fReach away
+		bool skipUnboundSkin = true;
+		bool yieldPenisToPPA = true;  // with PPA loaded, no arm IK toward a penis (PPA moves the penis to the hand)  // no arm IK on arms whose worn meshes can't follow it
 		float spineLean = 0.5f;
 		float maxSpineLean = 25.0f;
 		float kneelTorsoUp = 15.0f;

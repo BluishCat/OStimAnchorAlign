@@ -94,6 +94,66 @@ namespace OAA::LegIK
 			a_node->Update(ud);
 		}
 
+		struct Quat
+		{
+			float w, x, y, z;
+		};
+
+		Quat QuatFrom(const RE::NiMatrix3& m)
+		{
+			const auto& e = m.entry;
+			const float tr = e[0][0] + e[1][1] + e[2][2];
+			Quat q{};
+			if (tr > 0.0f) {
+				const float s = std::sqrt(tr + 1.0f) * 2.0f;
+				q = { 0.25f * s, (e[2][1] - e[1][2]) / s, (e[0][2] - e[2][0]) / s, (e[1][0] - e[0][1]) / s };
+			} else if (e[0][0] > e[1][1] && e[0][0] > e[2][2]) {
+				const float s = std::sqrt(1.0f + e[0][0] - e[1][1] - e[2][2]) * 2.0f;
+				q = { (e[2][1] - e[1][2]) / s, 0.25f * s, (e[0][1] + e[1][0]) / s, (e[0][2] + e[2][0]) / s };
+			} else if (e[1][1] > e[2][2]) {
+				const float s = std::sqrt(1.0f + e[1][1] - e[0][0] - e[2][2]) * 2.0f;
+				q = { (e[0][2] - e[2][0]) / s, (e[0][1] + e[1][0]) / s, 0.25f * s, (e[1][2] + e[2][1]) / s };
+			} else {
+				const float s = std::sqrt(1.0f + e[2][2] - e[0][0] - e[1][1]) * 2.0f;
+				q = { (e[1][0] - e[0][1]) / s, (e[0][2] + e[2][0]) / s, (e[1][2] + e[2][1]) / s, 0.25f * s };
+			}
+			if (q.w < 0.0f) {
+				q = { -q.w, -q.x, -q.y, -q.z };
+			}
+			return q;
+		}
+
+		Quat Conj(const Quat& a) { return { a.w, -a.x, -a.y, -a.z }; }
+
+		Quat Mul(const Quat& a, const Quat& b)
+		{
+			return { a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+				a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w };
+		}
+
+		float AngleOf(const Quat& a) { return 2.0f * std::acos(std::clamp(std::fabs(a.w), 0.0f, 1.0f)); }
+
+		RE::NiMatrix3 ScaledRotation(const Quat& a, float a_angle)
+		{
+			RE::NiMatrix3 r;
+			r.entry[0][0] = r.entry[1][1] = r.entry[2][2] = 1.0f;
+			r.entry[0][1] = r.entry[0][2] = r.entry[1][0] = r.entry[1][2] = r.entry[2][0] = r.entry[2][1] = 0.0f;
+			const float s = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+			if (s < 1e-6f || !std::isfinite(a_angle) || std::fabs(a_angle) < 1e-5f) {
+				return r;
+			}
+			const float sign = a.w < 0.0f ? -1.0f : 1.0f;
+			const float k[3]{ sign * a.x / s, sign * a.y / s, sign * a.z / s };
+			const float c = std::cos(a_angle), sn = std::sin(a_angle);
+			const float K[3][3]{ { 0, -k[2], k[1] }, { k[2], 0, -k[0] }, { -k[1], k[0], 0 } };
+			for (int i = 0; i < 3; ++i) {
+				for (int j = 0; j < 3; ++j) {
+					r.entry[i][j] = (i == j ? c : 0.0f) + (1.0f - c) * k[i] * k[j] + sn * K[i][j];
+				}
+			}
+			return r;
+		}
+
 		std::string Chain(RE::NiAVObject* a_node)
 		{
 			std::string s;
@@ -192,10 +252,15 @@ namespace OAA::LegIK
 			}
 			hintP = Norm(hintP);
 			auto animP = bendAnim - u * bendAnim.Dot(u);
-			float trust = std::clamp(Len(animP) / (0.15f * a), 0.0f, 1.0f);
+			const float bent = Len(animP) / (0.15f * a);
+			float trust = std::clamp(bent, 0.0f, 1.0f);
 			animP = Norm(animP);
-			if (toeHint && animP.Dot(hintP) < 0.0f) {
-				trust = 0.0f;  // bent against the foot: noise around a straight leg
+			// "bent against the foot" means noise only around a nearly straight leg. A clearly bent
+			// leg is the animation's choice: in deep / reverse squats the knees spread outward while
+			// the feet point forward or down (on tiptoe the toe hint is close to the leg line and
+			// unreliable), and rejecting the bend there turned the knees inward.
+			if (toeHint && bent < 1.0f && animP.Dot(hintP) < 0.0f) {
+				trust = 0.0f;
 			}
 			auto p = Norm(animP * trust + hintP * (1.0f - trust));
 			if (Len(p) < 0.5f) {
@@ -232,7 +297,8 @@ namespace OAA::LegIK
 	}
 
 	float Reach(RE::NiAVObject* a_upper, RE::NiAVObject* a_lower, RE::NiAVObject* a_end, const RE::NiPoint3& a_target,
-		const RE::NiPoint3& a_fallbackPole, float a_endFollow, float a_maxEndAngle, float a_swivel, float* a_wristAngle)
+		const RE::NiPoint3& a_fallbackPole, float a_endFollow, float a_maxEndAngle, float a_swivel, float* a_wristAngle,
+		float a_twistKeep, float* a_twistAngle)
 	{
 		const auto endLocal = a_end->local.rotate;  // animated wrist relative to the forearm
 		const auto S = a_upper->world.translate;
@@ -273,33 +339,33 @@ namespace OAA::LegIK
 		SetWorldRotation(a_lower, RotBetween(a_end->world.translate - E2, a_target - E2) * a_lower->world.rotate);
 
 		// end orientation: start from "follows the lower bone" (animated wrist bend), turn toward
-		// "keeps the animated world orientation" by (1 - follow), but never more than a_maxEndAngle
+		// "keeps the animated world orientation" by (1 - follow), but never more than a_maxEndAngle.
+		// The turn is split into twist around the forearm and bend (swing); only a_twistKeep of the
+		// twist is kept.
 		const auto follow = a_lower->world.rotate * endLocal;
-		const auto D = follow.Transpose() * endRot;
-		const float tr = D.entry[0][0] + D.entry[1][1] + D.entry[2][2];
-		const float theta = std::acos(std::clamp((tr - 1.0f) * 0.5f, -1.0f, 1.0f));
+		const auto Rw = endRot * follow.Transpose();
+		const auto axisF = Norm(a_end->world.translate - a_lower->world.translate);
+		const auto q = QuatFrom(Rw);
+		const float proj = q.x * axisF.x + q.y * axisF.y + q.z * axisF.z;
+		Quat twist{ q.w, axisF.x * proj, axisF.y * proj, axisF.z * proj };
+		if (const float tl = std::sqrt(twist.w * twist.w + proj * proj); tl > 1e-6f) {
+			twist = { twist.w / tl, twist.x / tl, twist.y / tl, twist.z / tl };
+		} else {
+			twist = { 1.0f, 0.0f, 0.0f, 0.0f };
+		}
+		const Quat swing = Mul(q, Conj(twist));
+		const float follow01 = 1.0f - std::clamp(a_endFollow, 0.0f, 1.0f);
+		const float swingAngle = AngleOf(swing);
+		const float twistAngle = AngleOf(twist);
 		if (a_wristAngle) {
-			*a_wristAngle = theta;  // wrist bend needed to keep the animated hand orientation
+			*a_wristAngle = swingAngle;
 		}
-		RE::NiMatrix3 result = follow;
-		if (theta > 1e-4f && theta < 3.1f) {
-			RE::NiPoint3 axis{ D.entry[2][1] - D.entry[1][2], D.entry[0][2] - D.entry[2][0], D.entry[1][0] - D.entry[0][1] };
-			axis = axis / (2.0f * std::sin(theta));
-			const float ang = std::min((1.0f - std::clamp(a_endFollow, 0.0f, 1.0f)) * theta, a_maxEndAngle);
-			const float c = std::cos(ang), sn = std::sin(ang);
-			const float k[3]{ axis.x, axis.y, axis.z };
-			const float K[3][3]{ { 0, -k[2], k[1] }, { k[2], 0, -k[0] }, { -k[1], k[0], 0 } };
-			RE::NiMatrix3 r;
-			for (int i = 0; i < 3; ++i) {
-				for (int j = 0; j < 3; ++j) {
-					r.entry[i][j] = (i == j ? c : 0.0f) + (1.0f - c) * k[i] * k[j] + sn * K[i][j];
-				}
-			}
-			result = follow * r;
-		} else if (theta <= 1e-4f) {
-			result = endRot;
+		if (a_twistAngle) {
+			*a_twistAngle = twistAngle;
 		}
-		SetWorldRotation(a_end, result);
+		const float swingApplied = std::min(follow01 * swingAngle, a_maxEndAngle);
+		const float twistApplied = std::min(follow01 * std::clamp(a_twistKeep, 0.0f, 1.0f) * twistAngle, a_maxEndAngle);
+		SetWorldRotation(a_end, ScaledRotation(swing, swingApplied) * ScaledRotation(twist, twistApplied) * follow);
 		return Len(a_end->world.translate - a_target);
 	}
 

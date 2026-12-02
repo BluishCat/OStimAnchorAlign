@@ -76,6 +76,10 @@ namespace OAA
 		s.wristFollow = std::clamp(ReadFloat(L"ArmIK", L"fWristFollow", s.wristFollow), 0.0f, 1.0f);
 		s.maxWristAngle = std::clamp(ReadFloat(L"ArmIK", L"fMaxWristAngle", s.maxWristAngle), 0.0f, 180.0f);
 		s.elbowSwivel = std::clamp(ReadFloat(L"ArmIK", L"fElbowSwivel", s.elbowSwivel), 0.0f, 120.0f);
+		s.wristTwist = std::clamp(ReadFloat(L"ArmIK", L"fWristTwist", s.wristTwist), 0.0f, 1.0f);
+		s.handRelease = std::clamp(ReadFloat(L"ArmIK", L"fReleaseDistance", s.handRelease), 1.0f, 3.0f);
+		s.skipUnboundSkin = ReadInt(L"ArmIK", L"bSkipUnfollowableMeshes", 1) != 0;
+		s.yieldPenisToPPA = ReadInt(L"ArmIK", L"bYieldPenisToPPA", 1) != 0;
 		s.spineLean = std::clamp(ReadFloat(L"ArmIK", L"fSpineLean", s.spineLean), 0.0f, 1.0f);
 		s.maxSpineLean = std::clamp(ReadFloat(L"ArmIK", L"fMaxSpineLean", s.maxSpineLean), 0.0f, 60.0f);
 		s.pauseKey = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseKey", 0xC5), 0, 0xFF));
@@ -166,6 +170,10 @@ namespace OAA
 		WriteFloat(L"ArmIK", L"fWristFollow", wristFollow);
 		WriteFloat(L"ArmIK", L"fMaxWristAngle", maxWristAngle);
 		WriteFloat(L"ArmIK", L"fElbowSwivel", elbowSwivel);
+		WriteFloat(L"ArmIK", L"fWristTwist", wristTwist);
+		WriteFloat(L"ArmIK", L"fReleaseDistance", handRelease);
+		WriteInt(L"ArmIK", L"bSkipUnfollowableMeshes", skipUnboundSkin ? 1 : 0);
+		WriteInt(L"ArmIK", L"bYieldPenisToPPA", yieldPenisToPPA ? 1 : 0);
 		WriteFloat(L"ArmIK", L"fSpineLean", spineLean);
 		WriteFloat(L"ArmIK", L"fMaxSpineLean", maxSpineLean);
 		WriteFloat(L"ArmIK", L"fBreastUp", breastUp);
