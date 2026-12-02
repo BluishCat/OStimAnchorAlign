@@ -117,6 +117,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.10.1**: fix: a lowered standing actor's knees could stay bent backward for the whole stage (the 0.10.0 knee fix looked for the wrong toe bone name and fell back to the actor's facing, which OStim can turn away from the body; reported with an Amorous Adventures standing kiss)
 - **0.10.0**: neck IK (`[NeckIK]`, menu: *Neck IK*): the neck and head turn so mouths meet where the body offset can't line them up (kisses during sex; standing, sitting and missionary kisses tested); fix: the knee of a lowered standing actor could flip backward for a moment when squatting down or standing up; test scene: start OStim directly at a scene id; OStim 7.3.5 listed as supported (confirmed in VR by a user)
 - **0.9.4**: OStim scenes made for a height difference keep it: the per-actor `"scale"` in the scene file (e.g. OARE Size Difference, 0.833) is used as the reference height (`bSceneScale`, menu: *Respect heights set by the scene*); scenes that give the male 1.03 (most OARE scenes) now also lower a 1.0-scaled partner slightly, which matches what OStim intends; set `bSceneScale = 0` for the old behaviour
 - **0.9.3**: fix: on SexLab P+ older than 2.16 (e.g. 2.15.x) every SexLab scene start crashed the game, because the plugin called a P+ function (`SexLabRegistry.GetPositionTags`) those versions don't have; Papyrus functions are now looked up before they are called, and missing ones are skipped with a warning in the log (rules then come from stage tags)

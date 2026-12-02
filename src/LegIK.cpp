@@ -37,8 +37,8 @@ namespace OAA::LegIK
 		{
 			RE::BSFixedString thigh, calf, foot, toe;
 		};
-		const std::array<LegNames, 2> kLegs{ LegNames{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]", "NPC L Toe0 [LToe0]" },
-			LegNames{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]", "NPC R Toe0 [RToe0]" } };
+		const std::array<LegNames, 2> kLegs{ LegNames{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]", "NPC L Toe0 [LToe]" },
+			LegNames{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]", "NPC R Toe0 [RToe]" } };
 
 		float Len(const RE::NiPoint3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
 
@@ -179,9 +179,11 @@ namespace OAA::LegIK
 			const auto u0 = Norm(F - H);
 			const auto bendAnim = (K - H) - u0 * (K - H).Dot(u0);
 			RE::NiPoint3 hint = forward;
+			bool toeHint = false;  // the actor root's facing is only a guess (OStim can turn the skeleton away from it)
 			if (const auto toe = a_root->GetObjectByName(kLegs[leg].toe); toe && IsAncestor(foot, toe)) {
 				if (const auto t = toe->world.translate - F; Len(t) > 0.5f) {
 					hint = Norm(t);
+					toeHint = true;
 				}
 			}
 			auto hintP = hint - u * hint.Dot(u);
@@ -192,7 +194,7 @@ namespace OAA::LegIK
 			auto animP = bendAnim - u * bendAnim.Dot(u);
 			float trust = std::clamp(Len(animP) / (0.15f * a), 0.0f, 1.0f);
 			animP = Norm(animP);
-			if (animP.Dot(hintP) < 0.0f) {
+			if (toeHint && animP.Dot(hintP) < 0.0f) {
 				trust = 0.0f;  // bent against the foot: noise around a straight leg
 			}
 			auto p = Norm(animP * trust + hintP * (1.0f - trust));
