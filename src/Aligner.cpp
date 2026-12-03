@@ -2,6 +2,7 @@
 #include "Environment.h"
 
 #include "LegIK.h"
+#include "PPABridge.h"
 
 namespace OAA
 {
@@ -351,6 +352,7 @@ namespace OAA
 	{
 		const auto settings = Settings::Load();
 		Environment::LogSettingsIfChanged(settings);
+		s_penisBase.store(settings.ppaPenisBase, std::memory_order_relaxed);
 
 		std::scoped_lock lock(_lock);
 
@@ -490,8 +492,14 @@ namespace OAA
 	void Aligner::ApplySettings(const Settings& a_settings)
 	{
 		std::scoped_lock lock(_lock);
+		const bool baseChanged = s_penisBase.exchange(a_settings.ppaPenisBase, std::memory_order_relaxed) != a_settings.ppaPenisBase;
 		for (auto& [id, t] : _threads) {
 			t.settings = a_settings;
+			if (baseChanged) {
+				for (auto& a : t.actors) {
+					a.boneCache.erase("penis");  // look the penis anchor up again
+				}
+			}
 		}
 	}
 
@@ -1319,6 +1327,12 @@ namespace OAA
 		if (a_actor.creature) {
 			scan(a_anchors.creatureBones, a_anchor);
 		}
+		if (!a_actor.creature && a_actor.root && a_anchor == "penis" && s_penisBase.load(std::memory_order_relaxed) && PPALoaded()) {
+			// PPA bends Genitals01 and the bones after it toward the hole it picked; the base only
+			// turns in place, so it still sits where the animation put it
+			static const RE::BSFixedString kGenBase{ "NPC GenitalsBase [GenBase]" };
+			found = a_actor.root->GetObjectByName(kGenBase);
+		}
 		scan(a_anchors.bones, a_anchor);
 		if (a_actor.creature) {
 			// a creature is the fixed reference of its scene: any bone near the part will do
@@ -1326,6 +1340,33 @@ namespace OAA
 		}
 		a_actor.boneCache[a_anchor] = RE::NiPointer<RE::NiAVObject>(found);
 		return found;
+	}
+
+	// [PPA] bFollowTargets: may this guessed rule be used? Only penis <-> hole rules are
+	// checked, against the hole PPA has (or aims) that penis in with that partner. A rule for
+	// another hole would pull the bodies toward it, PPA would switch holes in turn, and the
+	// two keep pushing each other (penis between the holes, both holes' sounds).
+	bool Aligner::PPAAllows(const Constraint& a_c, const ActorState& a_A, const ActorState& a_B)
+	{
+		const bool penisA = a_c.anchorA == "penis";
+		const bool penisB = a_c.anchorB == "penis";
+		if (penisA == penisB) {
+			return true;
+		}
+		const auto& hole = penisA ? a_c.anchorB : a_c.anchorA;
+		if (hole != "vagina" && hole != "anus" && hole != "mouth") {
+			return true;
+		}
+		const auto& performer = penisA ? a_A : a_B;
+		const auto& receiver = penisA ? a_B : a_A;
+		const auto ppa = PPA::HoleOf(performer.handle, receiver.handle);
+		if (ppa.empty()) {
+			return true;  // PPA says nothing yet: our own guess
+		}
+		if (ppa == "both"sv) {
+			return hole != "mouth";
+		}
+		return ppa == hole;
 	}
 
 	bool Aligner::IsCreature(RE::Actor* a_actor, const Anchors& a_anchors, std::string& a_race)
@@ -1770,9 +1811,11 @@ namespace OAA
 					const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
 					return (rel - s.heelWorld) / h;
 				};
+				// PPA has this penis in another hole: listed so it's dropped, but never near enough
+				const bool vetoed = cfg.ppaFollow && !PPAAllows(c, A, B);
 				const auto ra = refPos(A, boneA) + A.root->world.translate;
 				const auto rb = refPos(B, boneB) + B.root->world.translate;
-				cands.push_back({ rels.size() - 1, ci, (ra - rb).Length() });
+				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : (ra - rb).Length() });
 			}
 		}
 		if (!cands.empty()) {
@@ -1789,6 +1832,10 @@ namespace OAA
 			std::string names, detail;
 			for (const auto& cd : cands) {
 				const auto& c = a_state.constraints[cd.ci];
+				if (cd.dist == std::numeric_limits<float>::max()) {
+					detail += std::format(" {}[{}->{} PPA: other hole]", c.action, c.a, c.b);
+					continue;
+				}
 				const float reach = cfg.contactDistance * (a_state.pickedLast[cd.ci] ? kKeepReach : 1.0f);
 				if (cd.dist > reach || used.contains({ c.a, c.anchorA }) || used.contains({ c.b, c.anchorB })) {
 					continue;

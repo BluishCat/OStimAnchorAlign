@@ -71,6 +71,8 @@ namespace OAA
 		bool sexlab = true;          // align SexLab scenes (rules guessed from the animation tags)
 		bool sexlabHands = true;     // ... including arm IK for hand tags (handjob, fingering)
 		float contactDistance = 20.0f;  // candidate rules only apply when their parts are this close at reference height
+		bool ppaFollow = true;       // with PPA's API: guessed penis rules (SexLab) use only the hole PPA targets / confirmed
+		bool ppaPenisBase = true;    // with PPA loaded: the "penis" anchor is GenitalsBase (PPA bends Genitals01 and up)
 		bool furniture = true;          // align OStim scenes on furniture (beds, chairs, tables ...)
 		int surfaceProbe = 1;           // measure the surface under the body: 0 = never, 1 = furniture scenes, 2 = every scene
 		float restHeight = 14.0f;       // pelvis/chest this close (x scale) above a raised surface = sitting/lying on it

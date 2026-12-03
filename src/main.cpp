@@ -1,6 +1,7 @@
 #include "Aligner.h"
 #include "Environment.h"
 #include "OStimBridge.h"
+#include "PPABridge.h"
 #include "SceneScales.h"
 #include "SexLabBridge.h"
 #include "UI.h"
@@ -209,6 +210,7 @@ namespace
 					g_useTask = false;
 					HUDAdvanceHook::Install();
 				}
+				OAA::PPA::Connect();  // optional: PPA's hole choice for guessed SexLab rules
 				OAA::UI::Register();
 				UpdateAnimationHook<RE::Character>::Install(RE::VTABLE_Character[0], "Character");
 				UpdateAnimationHook<RE::PlayerCharacter>::Install(RE::VTABLE_PlayerCharacter[0], "PlayerCharacter");

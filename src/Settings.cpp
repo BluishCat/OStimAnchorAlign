@@ -108,6 +108,8 @@ namespace OAA
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
 		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
 		s.contactDistance = std::clamp(ReadFloat(L"SexLab", L"fContactDistance", s.contactDistance), 1.0f, 200.0f);
+		s.ppaFollow = ReadInt(L"PPA", L"bFollowTargets", 1) != 0;
+		s.ppaPenisBase = ReadInt(L"PPA", L"bPenisBase", 1) != 0;
 		s.furniture = ReadInt(L"Furniture", L"bEnabled", 1) != 0;
 		s.surfaceProbe = std::clamp(ReadInt(L"Furniture", L"iSurfaceProbe", 1), 0, 2);
 		s.restHeight = std::clamp(ReadFloat(L"Furniture", L"fRestHeight", s.restHeight), 0.0f, 60.0f);
@@ -200,6 +202,8 @@ namespace OAA
 		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);
 		WriteInt(L"SexLab", L"bHandRules", sexlabHands ? 1 : 0);
 		WriteFloat(L"SexLab", L"fContactDistance", contactDistance);
+		WriteInt(L"PPA", L"bFollowTargets", ppaFollow ? 1 : 0);
+		WriteInt(L"PPA", L"bPenisBase", ppaPenisBase ? 1 : 0);
 		WriteInt(L"Furniture", L"bEnabled", furniture ? 1 : 0);
 		WriteInt(L"Furniture", L"iSurfaceProbe", surfaceProbe);
 		WriteFloat(L"Furniture", L"fRestHeight", restHeight);

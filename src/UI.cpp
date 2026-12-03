@@ -2,6 +2,7 @@
 
 #include "Aligner.h"
 #include "OStimBridge.h"
+#include "PPABridge.h"
 #include "Settings.h"
 #include "SexLabBridge.h"
 #include "TestScene.h"
@@ -471,7 +472,18 @@ namespace OAA::UI
 				Slider("Contact distance", "接触とみなす距離", "contact", &g_cfg.contactDistance, 5.0f, 60.0f, "%.0f");
 				Help("A guessed rule is used only when its two body parts are this close at the animation's reference height. Smaller = fewer, safer rules.",
 					"推測したルールは、アニメ基準の身長で2つの部位がこの距離以内にある場合だけ使います。小さくすると、使うルールは減りますが安全になります。");
+				if (PPA::Available()) {
+					Check("Follow PPA's hole choice", "PPAが選んだ穴に合わせる", "ppafollow", &g_cfg.ppaFollow);
+					Help("PPA (Penetration Physics) picks the hole itself. Guessed penis rules then use only that hole (the one set in PPA's menu or tags, else the one PPA reports contact with). Without this, our guess and PPA's choice can push each other back and forth: the penis between both holes, both holes' sounds at once.",
+						"PPA（Penetration Physics）は挿入する穴を自分で選びます。推測したペニスのルールは、その穴だけを使います（PPAのメニューやタグで指定した穴、なければPPAが接触を報告した穴）。オフにすると、こちらの推測とPPAの選択が互いを押し合い、ペニスが両方の穴の間に来て、両方の穴の音が同時に鳴ることがあります。");
+				}
 				EndDisabled();
+			}
+			if (PPA::Loaded()) {
+				SeparatorText("PPA");
+				Check("Penis anchor at the base", "ペニスの基準を根元にする", "ppabase", &g_cfg.ppaPenisBase);
+				Help("PPA bends the shaft toward the hole it picked, so its bones no longer show where the animation put the penis. The base bone (GenitalsBase) still does.",
+					"PPAは選んだ穴に向けて竿を曲げるので、竿のボーンはアニメ本来のペニスの位置を表さなくなります。根元のボーン（GenitalsBase）はアニメの位置のままです。");
 			}
 
 			if (CollapsingHeader(L("Test scene", "テスト用シーン", "test").c_str())) {

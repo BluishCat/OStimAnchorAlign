@@ -219,6 +219,8 @@ namespace OAA
 
 		bool UpdateThread(ThreadState& a_state, float a_delta);
 		static RE::NiAVObject* FindBone(ActorState& a_actor, const std::string& a_anchor, const Anchors& a_anchors);
+		static bool PPAAllows(const Constraint& a_c, const ActorState& a_A, const ActorState& a_B);
+		static inline std::atomic<bool> s_penisBase{ true };  // [PPA] bPenisBase (read by FindBone)
 		void LogActor(const ThreadState& a_state, size_t a_index, RE::Actor* a_actor, RE::NiAVObject* a_root, const ActorState& a_s);
 		static bool IsCreature(RE::Actor* a_actor, const Anchors& a_anchors, std::string& a_race);
 		void Restore(ActorState& a_actor);
