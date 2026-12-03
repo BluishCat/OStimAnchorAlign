@@ -41,7 +41,7 @@
 - 任意：SKSE Menu Framework（ゲーム内の設定画面を使う場合。VRでは ImGui VR Helper も必要）
 - 任意（クリーチャーのシーン）：OCreatures と、性器ボーンのあるクリーチャースケルトン（BakaFactory Animated Beasts Cocks / MNC など）
 - OStimの **「Disable Scaling」はオンのまま** にしてください（身長差を残すためのMODです）。
-- 任意（SexLabのシーン）：SexLab Framework 1.66（SE/AE）、または SexLab P+ 2.x と SLSB で変換したアニメパック（ポジションごとの役割タグは P+ 2.16 以降。2.15 など古い P+ ではステージのタグからルールを決めます）。SexLabの **「Disable Scaling」はオン**（1.66では標準でオン、P+ではMCMでオンにしてください）、1.66では **「Even Actors Height」はオフ** にしてください。SexLabのシーンだけならOStimは不要で、どちらか片方だけでも動きます。
+- 任意（SexLabのシーン）：SexLab Framework 1.63（SE 1.5.97）または 1.66（AE）、または SexLab P+ 2.x と SLSB で変換したアニメパック（ポジションごとの役割タグは P+ 2.16 以降。2.15 など古い P+ ではステージのタグからルールを決めます）。SexLabの **「Disable Scaling」はオン**（1.66では標準でオン、1.63とP+ではMCMで確認してください）、1.63/1.66では **「Even Actors Height」はオフ** にしてください。SexLabのシーンだけならOStimは不要で、どちらか片方だけでも動きます。
 - SexLab P+ は、`SKSE/Plugins/SexLab.ini` の `fMinScale`（標準 0.88、MCMにはありません。アクターの大きさ×スケルトンの大きさ）より小さいアクターをシーンに入れません。小柄なキャラクターでシーンが始まらないとき（Papyrusログに `Error Code: -11`）は、0.5 などに下げてください。
 
 ## 設定

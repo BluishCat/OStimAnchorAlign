@@ -69,7 +69,7 @@ action metadata:
 - Optional: SKSE Menu Framework, for the in-game settings page (VR: plus ImGui VR Helper)
 - Optional, for creature scenes: OCreatures, with creature skeletons that have genital bones (e.g. BakaFactory Animated Beasts Cocks / MNC)
 - Keep OStim's **"Disable Scaling"** on (this mod is for keeping the height difference).
-- For SexLab scenes (optional): SexLab Framework 1.66 (SE/AE), or SexLab P+ 2.x with SLSB-converted animation packs (P+ 2.16 or newer for per-position role tags; on older P+ such as 2.15 the rules come from stage tags). Keep SexLab's **"Disable Scaling"** on (on 1.66 that's the default; on P+ turn it on in the MCM) and, on 1.66, **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
+- For SexLab scenes (optional): SexLab Framework 1.63 (SE 1.5.97) or 1.66 (AE), or SexLab P+ 2.x with SLSB-converted animation packs (P+ 2.16 or newer for per-position role tags; on older P+ such as 2.15 the rules come from stage tags). Keep SexLab's **"Disable Scaling"** on (on 1.66 that's the default; on 1.63 and P+ check it in the MCM) and, on 1.63/1.66, **"Even Actors Height"** off. OStim isn't needed for SexLab scenes, and either framework can be installed alone.
 - SexLab P+ refuses actors shorter than `fMinScale` in `SKSE/Plugins/SexLab.ini` (default 0.88, not in the MCM; the actor's scale times its skeleton scale). If a short character can't start scenes (Papyrus log: `Error Code: -11`), lower it, e.g. to 0.5.
 
 ## Settings
