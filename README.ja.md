@@ -46,7 +46,7 @@
 
 ## 設定
 
-**ゲーム内メニュー（任意）**：[SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) を入れていれば、Modコントロールパネル →「OStim Anchor Align」から全項目をその場で変更できます。一時停止キーはキーを押して登録でき、表示言語は英語と日本語から選べます。変更はINIに保存されます。
+**ゲーム内メニュー（任意）**：[SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) を入れていれば、Modコントロールパネル →「OStim Anchor Align」から全項目をその場で変更できます。一時停止キーはキーを押して登録でき、表示言語は英語・日本語・翻訳ファイルから選べます。変更はINIに保存されます。メニューを翻訳するには、`SKSE/Plugins/OStimAnchorAlign/lang/_template.json` をコピーして文字列を埋め、`gameLanguage` を設定してください（ラテン文字以外の言語は、SKSE Menu Framework 側で対応するフォントの設定が必要です）。
 
 **一時停止キー**：標準は **左Shift + Pause** で、すべての補正を一時停止・再開します。一時停止中や補正するものがないときは、スケルトンに一切触れないので、他のポーズ編集ツールと併用できます。
 
@@ -89,7 +89,7 @@
 
 ## 更新履歴
 
-- **0.10.3**：PPA（Penetration Physics）との併用：SexLabのタグやP+の役割から推測した陰茎のルールは、PPAが指定した穴（PPAのメニューやタグ）か、PPAが接触を確認した穴だけを使います。補正が別の穴の方へ引き寄せることがなくなります（`[PPA] bFollowTargets`）。PPAが入っているときは、陰茎の位置をPPAが曲げない根元のボーン（`NPC GenitalsBase`）で測ります。OStimのシーンでも同じです（`[PPA] bPenisBase`）。どちらも SKSE Menu Framework の設定ページで切り替えられます。AE 1.6.1170 の SexLab 1.66 と OStim で確認済み。
+- **0.10.3**：PPA（Penetration Physics）との併用：SexLabのタグやP+の役割から推測した陰茎のルールは、PPAが指定した穴（PPAのメニューやタグ）か、PPAが接触を確認した穴だけを使います。補正が別の穴の方へ引き寄せることがなくなります（`[PPA] bFollowTargets`）。PPAが入っているときは、陰茎の位置をPPAが曲げない根元のボーン（`NPC GenitalsBase`）で測ります。OStimのシーンでも同じです（`[PPA] bPenisBase`）。どちらも SKSE Menu Framework の設定ページで切り替えられます。AE 1.6.1170 の SexLab 1.66 と OStim で確認済み。メニューの翻訳ファイルに対応（`lang/<名前>.json`。ゲームの言語で自動選択、またはメニューで選択。翻訳者向けに `_template.json` を同梱）。
 - **0.10.2**：修正：バニラの男性の体・バニラの手・多くのバニラの服で、腕のIKが前腕と指を引き伸ばして裂けさせていた（腕のIKが動かせないボーンで皮膚が付いているため）。こうした腕はアニメのままにします（`bSkipUnfollowableMeshes`）。修正：PPA（Penetration Physics）があると手コキでペニスが動き回っていた（腕のIKとPPAが追いかけ合っていた）。手は竿の線上に寄せるだけにして、竿を手に合わせるのはPPAに任せます（`bYieldPenisToPPA`）。修正：深いしゃがみや reverse squat で膝が内側に折れることがあった（0.10.1 がつま先の向きと食い違う膝の向きを捨てていた）。触る手は「触る」か「アニメどおり」のどちらかになり、首などで途中に止まらなくなりました（`fReleaseDistance`）。手首はアニメのひねりを残さなくなりました（`fWristTwist`）
 - **0.10.1**：修正：下げた立ち姿勢のアクターの膝が、ステージ中ずっと逆に曲がったままになることがあった（0.10.0 の膝の修正がつま先ボーンを違う名前で探していたため、代わりにアクターの向きを使っていた。OStim は体をその向きと別の方向に回すことがある。Amorous Adventures の立ちキスで報告）
 - **0.10.0**：首のIK（`[NeckIK]`、メニュー：「首のIK」）。体全体の補正では口が合わないとき（セックス中のキスなど）、首と頭を回して口を届かせる（立位・座位・正常位のキスで確認）。修正：下げた立ち姿勢のアクターが、しゃがむときや立ち上がるときに一瞬膝が逆に曲がることがあった。テスト用シーン：シーンIDから直接OStimを開始。OStim 7.3.5 を対応に追加（VRで利用者が確認）
