@@ -81,7 +81,8 @@ namespace OAA
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none
 		uint32_t pauseModifier = 0x2A;  // must be held with pauseKey, 0 = none
-		int language = 0;               // menu language: 0 = auto (game language), 1 = English, 2 = Japanese
+		int language = 0;               // menu language: 0 = auto (game language), 1 = English, 2 = Japanese, 3 = translation file
+		std::string languageFile;       // 3: file name (without .json) in SKSE/Plugins/OStimAnchorAlign/lang
 
 		// Re-reads Data/SKSE/Plugins/OStimAnchorAlign.ini. Cheap; called on every scene change.
 		static Settings Load();

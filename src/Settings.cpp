@@ -84,7 +84,12 @@ namespace OAA
 		s.maxSpineLean = std::clamp(ReadFloat(L"ArmIK", L"fMaxSpineLean", s.maxSpineLean), 0.0f, 60.0f);
 		s.pauseKey = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseKey", 0xC5), 0, 0xFF));
 		s.pauseModifier = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseModifier", 0x2A), 0, 0xFF));
-		s.language = std::clamp(ReadInt(L"General", L"iLanguage", 0), 0, 2);
+		s.language = std::clamp(ReadInt(L"General", L"iLanguage", 0), 0, 3);
+		for (const wchar_t c : ReadRaw(L"General", L"sLanguageFile")) {
+			if (c < 0x80) {
+				s.languageFile.push_back(static_cast<char>(c));  // file names are ASCII
+			}
+		}
 		s.breastUp = ReadFloat(L"ArmIK", L"fBreastUp", 3.0f);
 		s.breastForward = ReadFloat(L"ArmIK", L"fBreastForward", 0.0f);
 		s.neckIK = ReadInt(L"NeckIK", L"bEnabled", 1) != 0;
@@ -142,6 +147,7 @@ namespace OAA
 		WriteHex(L"General", L"iPauseKey", pauseKey);
 		WriteHex(L"General", L"iPauseModifier", pauseModifier);
 		WriteInt(L"General", L"iLanguage", language);
+		WriteRaw(L"General", L"sLanguageFile", std::wstring(languageFile.begin(), languageFile.end()));
 		WriteInt(L"General", L"iMode", static_cast<int>(mode));
 		WriteFloat(L"General", L"fSettleSeconds", settleSeconds);
 		WriteFloat(L"General", L"fSampleSeconds", sampleSeconds);

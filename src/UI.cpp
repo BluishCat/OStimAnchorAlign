@@ -21,28 +21,134 @@ namespace OAA::UI
 		bool g_registered = false;
 
 		// ---------- language ----------
+		// English and Japanese are built in. Other languages (and fixes to the built-in ones) come from
+		// SKSE/Plugins/OStimAnchorAlign/lang/<name>.json: { "language": "Deutsch", "gameLanguage": "GERMAN",
+		// "strings": { "<English text>": "<translation>" } }. Missing or empty strings fall back to the
+		// built-in text, so a file made for an older version still works.
 
-		bool Japanese()
+		struct LangFile
 		{
-			if (g_cfg.language == 1) {
-				return false;
-			}
-			if (g_cfg.language == 2) {
-				return true;
-			}
-			static int autoJa = -1;
-			if (autoJa < 0) {
-				autoJa = 0;
-				if (auto ini = RE::INISettingCollection::GetSingleton()) {
-					if (auto s = ini->GetSetting("sLanguage:General"); s && s->GetString()) {
-						autoJa = _stricmp(s->GetString(), "JAPANESE") == 0 ? 1 : 0;
-					}
-				}
-			}
-			return autoJa == 1;
+			std::string stem;  // file name without .json
+			std::string name;  // shown in the language list
+			std::string game;  // sLanguage of the game this file is picked for in "Auto", upper case
+			std::unordered_map<std::string, std::string> text;
+		};
+
+		std::vector<LangFile> g_langFiles;
+		const LangFile* g_lang = nullptr;  // active translation file, if any
+		bool g_builtinJa = false;
+		int g_resolvedFor = -1;
+		std::string g_resolvedFile;
+
+		std::string Upper(std::string a_s)
+		{
+			std::ranges::transform(a_s, a_s.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+			return a_s;
 		}
 
-		const char* T(const char* a_en, const char* a_ja) { return Japanese() ? a_ja : a_en; }
+		void LoadLanguageFiles()
+		{
+			g_langFiles.clear();
+			g_lang = nullptr;
+			g_resolvedFor = -1;
+			const std::filesystem::path dir{ "Data/SKSE/Plugins/OStimAnchorAlign/lang" };
+			std::error_code ec;
+			if (!std::filesystem::is_directory(dir, ec)) {
+				return;
+			}
+			for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+				const auto& p = entry.path();
+				const auto stem = p.stem().string();
+				if (!entry.is_regular_file() || _stricmp(p.extension().string().c_str(), ".json") != 0 || stem.empty() || stem.front() == '_') {
+					continue;  // _template.json is for translators
+				}
+				std::ifstream in{ p, std::ios::binary };
+				const auto j = nlohmann::json::parse(in, nullptr, false, true);
+				if (j.is_discarded() || !j.is_object() || !j.contains("strings") || !j["strings"].is_object()) {
+					logger::warn("language file {}: not valid JSON or no \"strings\" object; skipped", p.filename().string());
+					continue;
+				}
+				LangFile f;
+				f.stem = stem;
+				f.name = j.value("language", stem);
+				f.game = Upper(j.value("gameLanguage", std::string{}));
+				for (const auto& [k, v] : j["strings"].items()) {
+					if (v.is_string() && !v.get_ref<const std::string&>().empty()) {
+						f.text.emplace(k, v.get<std::string>());
+					}
+				}
+				logger::info("language file {}: '{}', {} strings", p.filename().string(), f.name, f.text.size());
+				g_langFiles.push_back(std::move(f));
+			}
+			std::ranges::sort(g_langFiles, {}, &LangFile::name);
+		}
+
+		const std::string& GameLanguage()
+		{
+			static std::string lang = [] {
+				if (auto ini = RE::INISettingCollection::GetSingleton()) {
+					if (auto s = ini->GetSetting("sLanguage:General"); s && s->GetString()) {
+						return Upper(s->GetString());
+					}
+				}
+				return std::string{ "ENGLISH" };
+			}();
+			return lang;
+		}
+
+		const LangFile* FileForGame(const std::string& a_game)
+		{
+			for (const auto& f : g_langFiles) {
+				if (f.game == a_game || (f.game.empty() && Upper(f.stem) == a_game)) {
+					return &f;
+				}
+			}
+			return nullptr;
+		}
+
+		bool IsJapaneseFile(const LangFile& a_file) { return a_file.game == "JAPANESE" || (a_file.game.empty() && Upper(a_file.stem) == "JAPANESE"); }
+
+		void ResolveLanguage()
+		{
+			if (g_resolvedFor == g_cfg.language && g_resolvedFile == g_cfg.languageFile) {
+				return;
+			}
+			g_resolvedFor = g_cfg.language;
+			g_resolvedFile = g_cfg.languageFile;
+			g_lang = nullptr;
+			g_builtinJa = false;
+			switch (g_cfg.language) {
+			case 1:
+				break;
+			case 2:
+				g_builtinJa = true;
+				g_lang = FileForGame("JAPANESE");
+				break;
+			case 3:
+				for (const auto& f : g_langFiles) {
+					if (_stricmp(f.stem.c_str(), g_cfg.languageFile.c_str()) == 0) {
+						g_lang = &f;
+						g_builtinJa = IsJapaneseFile(f);
+					}
+				}
+				break;
+			default:
+				g_builtinJa = GameLanguage() == "JAPANESE";
+				g_lang = FileForGame(GameLanguage());
+				break;
+			}
+		}
+
+		const char* T(const char* a_en, const char* a_ja)
+		{
+			ResolveLanguage();
+			if (g_lang) {
+				if (auto it = g_lang->text.find(a_en); it != g_lang->text.end()) {
+					return it->second.c_str();
+				}
+			}
+			return g_builtinJa ? a_ja : a_en;
+		}
 
 		// visible label + stable ImGui id (labels change with the language)
 		std::string L(const char* a_en, const char* a_ja, const char* a_id) { return std::format("{}##{}", T(a_en, a_ja), a_id); }
@@ -177,27 +283,45 @@ namespace OAA::UI
 			SeparatorText(T("General", "全般"));
 			Check("Enable", "有効にする", "enabled", &g_cfg.enabled);
 			Check("Include high-heel lift", "ハイヒールの高さも補正する", "heel", &g_cfg.heelAware);
+			Help("Heels lift the whole body, which the animation doesn't expect. With this on, the lift counts as part of the height difference (hips, faces and hands). No effect when OStim removes heels.",
+				"ヒールは体全体を持ち上げますが、アニメはそれを想定していません。オンにすると、ヒールの分も身長差として補正します（腰・顔・手）。OStimがヒールを外している場合は影響しません。");
 			BeginDisabled(!g_cfg.heelAware);
 			Check("Keep heels on the floor", "ヒールが床に埋まらないようにする", "restoreheels", &g_cfg.restoreHeels);
 			Help("Many standing scenes make OStim remove the heel lift, so the shoes sink into the floor. This gives the lift back while the actor stands.",
 				"多くの立ちシーンでOStimがヒールの持ち上げを外すため、靴が床に埋まります。立っている間はその持ち上げを戻します。");
 			EndDisabled();
-			Help("Heels lift the whole body, which the animation doesn't expect. With this on, the lift counts as part of the height difference (hips, faces and hands). No effect when OStim removes heels.",
-				"ヒールは体全体を持ち上げますが、アニメはそれを想定していません。オンにすると、ヒールの分も身長差として補正します（腰・顔・手）。OStimがヒールを外している場合は影響しません。");
 			Check("Respect heights set by the scene", "シーンが指定した身長差を活かす", "scenescale", &g_cfg.sceneScale);
 			Help("Some OStim scenes are made for a height difference (e.g. OARE Size Difference) and say so in the scene file (\"scale\"). With this on, that difference is kept and only the rest is corrected.",
 				"OStimのシーンには身長差を前提に作られ、シーンファイルにそれを書いているものがあります（\"scale\"、例：OARE Size Difference）。オンにすると、その身長差はそのまま残し、残りの差だけを補正します。");
 
 			// language
 			{
-				const char* items[] = { "Auto (game language)", "English", "日本語" };
-				int lang = g_cfg.language;
-				if (Combo("Language / 言語##lang", &lang, items, 3)) {
-					g_cfg.language = lang;
+				// built-in entries, then every translation file except Japanese ones (those refine "日本語")
+				std::vector<const char*> items{ T("Auto (game language)", "自動（ゲームの言語）"), "English", "日本語" };
+				std::vector<const LangFile*> files;
+				int lang = std::min(g_cfg.language, 2);
+				for (const auto& f : g_langFiles) {
+					if (IsJapaneseFile(f)) {
+						continue;
+					}
+					if (g_cfg.language == 3 && _stricmp(f.stem.c_str(), g_cfg.languageFile.c_str()) == 0) {
+						lang = static_cast<int>(items.size());
+					}
+					items.push_back(f.name.c_str());
+					files.push_back(&f);
+				}
+				if (Combo("Language / 言語##lang", &lang, items.data(), static_cast<int>(items.size()))) {
+					if (lang < 3) {
+						g_cfg.language = lang;
+						g_cfg.languageFile.clear();
+					} else {
+						g_cfg.language = 3;
+						g_cfg.languageFile = files[lang - 3]->stem;
+					}
 					Changed();
 				}
-				Help("Japanese text needs \"EnableJapanese = true\" in SKSEMenuFramework.ini.",
-					"日本語を表示するには、SKSEMenuFramework.ini で EnableJapanese = true にしてください。");
+				Help("Japanese text needs \"EnableJapanese = true\" in SKSEMenuFramework.ini (Chinese, Korean, Cyrillic etc. likewise). Other languages: put a translation file in SKSE/Plugins/OStimAnchorAlign/lang (copy _template.json; \"Reload INI\" reloads it).",
+					"日本語を表示するには、SKSEMenuFramework.ini で EnableJapanese = true にしてください（中国語・韓国語・キリル文字なども同様）。ほかの言語は、SKSE/Plugins/OStimAnchorAlign/lang に翻訳ファイルを置いてください（_template.json をコピーして作ります。「INIを読み直す」で再読み込みします）。");
 			}
 
 			// hotkey
@@ -465,9 +589,9 @@ namespace OAA::UI
 			SeparatorText(T("Other", "その他"));
 			Check("Verbose log", "詳しいログ", "verbose", &g_cfg.verbose);
 			if (Button(L("Reset to defaults", "標準値に戻す", "reset").c_str())) {
-				const auto keep = std::tuple{ g_cfg.pauseKey, g_cfg.pauseModifier, g_cfg.language };
+				const auto keep = std::tuple{ g_cfg.pauseKey, g_cfg.pauseModifier, g_cfg.language, g_cfg.languageFile };
 				g_cfg = Settings{};
-				std::tie(g_cfg.pauseKey, g_cfg.pauseModifier, g_cfg.language) = keep;
+				std::tie(g_cfg.pauseKey, g_cfg.pauseModifier, g_cfg.language, g_cfg.languageFile) = keep;
 				Changed();
 			}
 			SameLine();
@@ -475,6 +599,7 @@ namespace OAA::UI
 				g_cfg = Settings::Load();
 				g_dirty = false;
 				Aligner::Get().ApplySettings(g_cfg);
+				LoadLanguageFiles();
 			}
 			TextDisabled("%s", T("Changes apply immediately and are saved to OStimAnchorAlign.ini.",
 								   "変更はすぐに反映され、OStimAnchorAlign.ini に保存されます。"));
@@ -525,6 +650,7 @@ namespace OAA::UI
 			return;
 		}
 		g_cfg = Settings::Load();
+		LoadLanguageFiles();
 		SKSEMenuFramework::SetSection("OStim Anchor Align");
 		SKSEMenuFramework::AddSectionItem("Settings", Render);
 		SKSEMenuFramework::AddInputEvent(OnInput);
