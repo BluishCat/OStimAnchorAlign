@@ -45,6 +45,8 @@
     "Leg IK": "Leg IK",
     "Bend knees of tall standing actors": "Bend knees of tall standing actors",
     "Max lowering": "Max lowering",
+    "Keep feet on the floor": "Keep feet on the floor",
+    "When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.": "When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.",
     "Raise hips of kneeling actors": "Raise hips of kneeling actors",
     "Kneeling actor's share": "Kneeling actor's share",
     "Max raise": "Max raise",

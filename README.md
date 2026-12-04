@@ -36,6 +36,9 @@ action metadata:
   it. `iMode=0` follows the correction every frame.
 - Actors standing, kneeling or lying on the floor are never moved vertically. When a taller standing
   actor has to come down, the knees bend while the feet stay planted (leg IK, `[LegIK]`).
+  Since 0.10.4, a standing actor placed lower than its partner with OStim's alignment menu (or
+  SexLab's position adjust) also keeps its feet on the floor and bends the knees instead of sinking
+  in (`bKeepFeetOnFloor`, up to `fMaxDrop`; slopes and uneven ground are left as they are).
 - In lift/carry scenes, only the lifted actor is moved vertically.
 - A kneeling actor (incl. sitting on heels) that is too low raises the hips by straightening the thighs;
   knees and feet stay planted. Actors lying on the floor are never moved vertically.
@@ -120,6 +123,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.10.4**: a standing actor lowered with OStim's alignment menu (or SexLab's position adjust) keeps its feet on the floor: the floor under the feet is probed and the leg IK bends the knees instead of letting the feet sink in, up to `fMaxDrop` together with the plugin's own lowering (`[LegIK] bKeepFeetOnFloor`, on by default; menu: Leg IK > Keep feet on the floor). Only the amount the actor was placed below its partner is made up for, so slopes and uneven ground look as before. Tested on AE 1.6.1170 with OStim on flat ground and on a slope.
 - **0.10.3**: PPA (Penetration Physics) coexistence: penis rules guessed from SexLab tags or P+ roles only use the hole PPA set (its menu or tags) or confirmed contact with, so the alignment no longer pulls toward another hole (`[PPA] bFollowTargets`); with PPA loaded, the penis is measured from its base bone (`NPC GenitalsBase`), which PPA doesn't bend, also in OStim scenes (`[PPA] bPenisBase`). Both switches are on the SKSE Menu Framework page. Tested on AE 1.6.1170 with SexLab 1.66 and OStim. Menu translations from files (`lang/<name>.json`, picked automatically by game language or chosen in the menu; `_template.json` for translators).
 - **0.10.2**: fix: arm IK stretched and tore the forearm and fingers on the vanilla male body, vanilla hands and many vanilla outfits (they skin the arm through bones arm IK can't move): such arms are now left as animated (`bSkipUnfollowableMeshes`); fix: with PPA (Penetration Physics), the penis wandered about during handjobs (arm IK and PPA chased each other): the hand now only moves onto the shaft line and PPA bends the shaft to it (`bYieldPenisToPPA`); fix: knees could turn inward in deep / reverse squats (0.10.1 discarded the animation's knee direction when it disagreed with the toes); a touching hand now either touches or follows the animation (no hand stopping halfway, e.g. at the neck; `fReleaseDistance`); the hand no longer keeps the animation's wrist twist (`fWristTwist`)
 - **0.10.1**: fix: a lowered standing actor's knees could stay bent backward for the whole stage (the 0.10.0 knee fix looked for the wrong toe bone name and fell back to the actor's facing, which OStim can turn away from the body; reported with an Amorous Adventures standing kiss)

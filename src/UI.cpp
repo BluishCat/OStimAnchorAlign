@@ -368,6 +368,9 @@ namespace OAA::UI
 			Check("Bend knees of tall standing actors", "背の高い側の膝を曲げる", "legik", &g_cfg.legIK);
 			BeginDisabled(!g_cfg.legIK);
 			Slider("Max lowering", "下げる量の上限", "maxdrop", &g_cfg.maxLegDrop, 0.0f, 60.0f, "%.0f");
+			Check("Keep feet on the floor", "足を床の上に保つ", "keepfeet", &g_cfg.keepFeetOnFloor);
+			Help("When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.",
+				"立っている側が相手より低く置かれていて（OStimのアライメント、SexLabの位置調整）、足が床に沈むとき、膝を曲げて足を床の上に保ちます。最大で「下げる量の上限」まで。坂や地面の凹凸はそのままにします。");
 			Check("Raise hips of kneeling actors", "膝立ちの側の腰を上げる", "kneellift", &g_cfg.kneelLift);
 			BeginDisabled(!g_cfg.kneelLift);
 			Slider("Kneeling actor's share", "膝立ち側の分担", "kneelshare", &g_cfg.kneelRiseShare, 0.05f, 0.95f);

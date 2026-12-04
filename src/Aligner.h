@@ -167,6 +167,15 @@ namespace OAA
 			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
 			std::string heights;         // classification inputs relative to the scene base (log)
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
+			// [LegIK] bKeepFeetOnFloor: floor (collision) under each foot, probed when the actor moved
+			std::array<float, 2> footFloor{ std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
+			RE::NiPoint3 footProbePos{ 1e9f, 1e9f, 1e9f };  // actor root position at the last foot probe
+			int footProbeTimer = 0;
+			float footRaise = 0.0f;      // smoothed world z the planted feet are raised to stand on the floor
+			float footRaiseApplied = 0.0f;  // ... as used by the leg IK last frame
+			float footRaiseLogged = 0.0f;
+			float footRaiseTarget = 0.0f;
+			float lowered = 0.0f;        // how far below the highest grounded partner the framework placed the actor
 			std::array<ArmState, 2> arms;
 			SpineState spine;
 			NeckState neck;

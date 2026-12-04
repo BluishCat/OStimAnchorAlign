@@ -62,6 +62,7 @@ namespace OAA
 		s.groundedZMobility = std::clamp(ReadFloat(L"General", L"fGroundedZMobility", s.groundedZMobility), 0.0f, 1.0f);
 		s.legIK = ReadInt(L"LegIK", L"bEnabled", 1) != 0;
 		s.maxLegDrop = std::clamp(ReadFloat(L"LegIK", L"fMaxDrop", s.maxLegDrop), 0.0f, 100.0f);
+		s.keepFeetOnFloor = ReadInt(L"LegIK", L"bKeepFeetOnFloor", 1) != 0;
 		s.kneelLift = ReadInt(L"LegIK", L"bKneelLift", 1) != 0;
 		s.kneelRiseShare = std::clamp(ReadFloat(L"LegIK", L"fKneelRiseShare", s.kneelRiseShare), 0.05f, 0.95f);
 		s.kneelHeight = std::clamp(ReadFloat(L"LegIK", L"fKneelHeight", s.kneelHeight), 0.0f, 100.0f);
@@ -165,6 +166,7 @@ namespace OAA
 		WriteFloat(L"General", L"fLyingHeight", lyingHeight);
 		WriteInt(L"LegIK", L"bEnabled", legIK ? 1 : 0);
 		WriteFloat(L"LegIK", L"fMaxDrop", maxLegDrop);
+		WriteInt(L"LegIK", L"bKeepFeetOnFloor", keepFeetOnFloor ? 1 : 0);
 		WriteInt(L"LegIK", L"bKneelLift", kneelLift ? 1 : 0);
 		WriteFloat(L"LegIK", L"fKneelRiseShare", kneelRiseShare);
 		WriteFloat(L"LegIK", L"fKneelHeight", kneelHeight);

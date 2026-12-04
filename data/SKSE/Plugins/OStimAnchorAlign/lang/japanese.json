@@ -45,6 +45,8 @@
     "Leg IK": "脚のIK",
     "Bend knees of tall standing actors": "背の高い側の膝を曲げる",
     "Max lowering": "下げる量の上限",
+    "Keep feet on the floor": "足を床の上に保つ",
+    "When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.": "立っている側が相手より低く置かれていて（OStimのアライメント、SexLabの位置調整）、足が床に沈むとき、膝を曲げて足を床の上に保ちます。最大で「下げる量の上限」まで。坂や地面の凹凸はそのままにします。",
     "Raise hips of kneeling actors": "膝立ちの側の腰を上げる",
     "Kneeling actor's share": "膝立ち側の分担",
     "Max raise": "上げる量の上限",

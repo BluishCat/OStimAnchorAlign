@@ -121,6 +121,26 @@ namespace OAA
 		// World z of the surface the bone at a_boneZ rests on (or sank into): the first collision
 		// straight below a_from (which starts a_up above the bone) that is not an actor or a loose
 		// object and not an overhang (a table top, beam or shelf the bone is under). NaN = nothing.
+		// first surface going down from a_top to a_bottom (actors and other ignored layers skipped).
+		// The caller keeps the window tight (from just above where the floor can be): a sunk foot is
+		// below the surface, so a probe that starts at the foot, or a wide window, finds the wrong
+		// surface (a log above the ground, a mesh under it).
+		float ProbeFloor(RE::bhkWorld* a_world, float a_x, float a_y, float a_top, float a_bottom)
+		{
+			RE::NiPoint3 from{ a_x, a_y, a_top };
+			for (int tries = 0; tries < 6 && from.z > a_bottom; ++tries) {
+				const auto hit = CastZ(a_world, from, a_bottom);
+				if (std::isnan(hit.z)) {
+					break;
+				}
+				if (!hit.ignored) {
+					return hit.z;
+				}
+				from.z = hit.z - 2.0f;
+			}
+			return std::numeric_limits<float>::quiet_NaN();
+		}
+
 		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what)
 		{
 			const float endZ = a_from.z - a_depth;
@@ -1459,6 +1479,18 @@ namespace OAA
 			return false;
 		}
 
+		// [LegIK] bKeepFeetOnFloor only makes up for an actor placed LOWER than its partners (OStim's
+		// alignment menu, SexLab's position adjust): the frameworks put every actor of a scene at the
+		// same base height, so the gap to the highest actor standing on the floor (last frame) is how
+		// far it was lowered. Slopes and uneven ground (same base, floor higher under some feet) are
+		// left as they were: raising the feet there squats a standing actor.
+		float topBase = -std::numeric_limits<float>::max();
+		for (const auto& a : a_state.actors) {
+			if (const auto ref = a.handle.get(); ref && a.grounded) {
+				topBase = std::max(topBase, ref->GetPositionZ());
+			}
+		}
+
 		// --- 1. resolve actors and skeleton nodes ---
 		float hMin = 1e9f, hMax = -1e9f;
 		bool anyCreature = false;
@@ -1599,7 +1631,7 @@ namespace OAA
 				if (auto bone = root->GetObjectByName(kSupportBones[bi])) {
 					const bool isFoot = bi < 2;
 					// planted bones sit where the IK put them: animated pose + the lift share
-					const float drop = ((planted && isFoot) || (plantedKnees && !isFoot)) ? a.ikLift : a.prevWorld.z;
+					const float drop = (planted && isFoot) ? a.ikLift + a.footRaiseApplied : (plantedKnees && !isFoot) ? a.ikLift : a.prevWorld.z;
 					legAbs[bi] = bone->world.translate.z - drop;
 					const float z = legAbs[bi] - floorAt(bi);
 					a.supportHeight = std::min(a.supportHeight, z);
@@ -1616,6 +1648,55 @@ namespace OAA
 			a.grounded = (settled && a.groundedLatch) || a.supportHeight < cfg.groundedHeight * a.height;
 			if (settled) {
 				a.groundedLatch = a.grounded;
+			}
+
+			// [LegIK] bKeepFeetOnFloor: the actor's position is where the scene put its floor, but the
+			// real floor (collision) under the feet can be higher: OStim's alignment lowered the actor,
+			// the scene stands on a slope or a step. Feet the animation has on the floor are then
+			// raised onto it by the leg IK (knees bend) instead of sinking in.
+			a.footRaiseTarget = 0.0f;
+			a.lowered = topBase > -1e30f ? std::max(0.0f, topBase - actor->GetPositionZ()) : 0.0f;
+			if (a.lowered < 1.0f) {
+				a.lowered = 0.0f;
+				a.footFloor.fill(std::numeric_limits<float>::quiet_NaN());
+			} else if (on && cfg.legIK && cfg.keepFeetOnFloor) {
+				const auto rootPos = root->world.translate;
+				if (--a.footProbeTimer <= 0 || (rootPos - a.footProbePos).Length() > 0.5f) {
+					a.footProbeTimer = 30;
+					a.footProbePos = rootPos;
+					const auto cell = actor->GetParentCell();
+					const auto world = cell ? cell->GetbhkWorld() : nullptr;
+					// the floor the actor was lowered away from is about a.lowered above the base
+					const float top = baseZ + std::min(a.lowered, cfg.maxLegDrop * a.height) + 3.0f;
+					const float bottom = baseZ - 15.0f * a.height;
+					for (size_t k = 0; k < 2; ++k) {
+						a.footFloor[k] = std::numeric_limits<float>::quiet_NaN();
+						const auto bone = root->GetObjectByName(kSupportBones[k]);
+						if (!world || !bone || std::isnan(legAbs[k])) {
+							continue;
+						}
+						const auto p = bone->world.translate - a.prevWorld;
+						a.footFloor[k] = ProbeFloor(world, p.x, p.y, top, bottom);
+					}
+				}
+				// both legs get the same raise, so take the foot that sank least: when the whole actor
+				// was lowered (OStim's alignment) both sink alike, while on uneven ground (one foot on a
+				// higher patch, a slope across the feet) raising both to the higher spot would squat
+				// the actor with the other foot in the air
+				float raise = std::numeric_limits<float>::max();
+				for (size_t k = 0; k < 2; ++k) {
+					// only feet the animation puts on the floor (not a leg lifted onto a partner)
+					if (!std::isnan(legAbs[k]) && !std::isnan(a.footFloor[k]) && legAbs[k] - baseZ < cfg.groundedHeight * a.height) {
+						raise = std::min(raise, a.footFloor[k] - baseZ);
+					}
+				}
+				if (raise == std::numeric_limits<float>::max()) {
+					raise = 0.0f;
+				}
+				// below this it is mesh noise or a gentle slope: leave the animation alone
+				a.footRaiseTarget = raise < 1.0f ? 0.0f : std::min(raise, cfg.maxLegDrop * a.height);  // capped by a.lowered in step 5
+			} else {
+				a.footProbeTimer = 0;
 			}
 
 			// lying / sitting on the floor: pelvis or chest near the floor. Such an actor can neither
@@ -2043,6 +2124,7 @@ namespace OAA
 
 		const float alpha = cfg.smoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.smoothSeconds);
 
+
 		for (size_t i = 0; i < n; ++i) {
 			auto& a = a_state.actors[i];
 
@@ -2124,10 +2206,27 @@ namespace OAA
 			// lift bends the thighs (knees planted at the animated spot + lift)
 			const float liftPart = a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : 0.0f;
 			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z - liftPart > 0.3f;
-			const bool standIK = !a.kneeling && !a.lying && a.currentWorld.z < -0.3f;
-			const auto ikLocal = liftPart > 0.0f ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart })) / ps : local;
+			const bool standing = !a.kneeling && !a.lying;
+			const float raiseGoal = standing ? std::min(a.footRaiseTarget, a.lowered) : 0.0f;
+			a.footRaise += (raiseGoal - a.footRaise) * alpha;
+			if (a.footRaise < 0.05f) {
+				a.footRaise = 0.0f;
+			}
+			// the feet go up by footRaise on top of what our own lowering asks for
+			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(a.currentWorld.z, 0.0f))) : 0.0f;
+			const bool standIK = standing && (a.currentWorld.z < -0.3f || raise > 0.3f);
+			const auto ikLocal = liftPart > 0.0f ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart })) / ps :
+			                     raise > 0.0f  ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, raise })) / ps :
+			                                     local;
 			a.ikLift = kneelIK ? liftPart : 0.0f;
+			a.footRaiseApplied = 0.0f;
+			if (cfg.verbose && std::fabs(raise - a.footRaiseLogged) > 1.0f) {
+				a.footRaiseLogged = raise;
+				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below the highest partner's)",
+					a_state.threadID, a.formID, raise, a.footFloor[0] - a.root->world.translate.z, a.footFloor[1] - a.root->world.translate.z, a.lowered);
+			}
 			if (on && cfg.legIK && a.grounded && (kneelIK || standIK)) {
+				a.footRaiseApplied = kneelIK ? 0.0f : raise;
 				SetIK(a.formID, ikLocal, kneelIK);
 				// apply right here too: this runs after the animation pose was written and before
 				// rendering (the NPC translation written here is visible), so bending now shows up
@@ -2192,6 +2291,9 @@ namespace OAA
 					s += std::format(" [{}] scene scale={:.3f}", i, a.sceneScale);
 				}
 				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.seated ? " seated" : a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
+				if (a.footRaise > 0.05f) {
+					s += std::format(" feet raised onto the floor {:.1f}", a.footRaise);
+				}
 				if (a.probed) {
 					s += std::format(" lift={:.1f} ({})", a.lift, a.heights);
 				}

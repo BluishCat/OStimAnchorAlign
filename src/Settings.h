@@ -33,6 +33,7 @@ namespace OAA
 		float groundedZMobility = 0.0f;
 		bool legIK = true;
 		float maxLegDrop = 25.0f;
+		bool keepFeetOnFloor = true;  // feet of a standing actor below the floor (e.g. lowered with OStim's alignment) are planted on it
 		bool kneelLift = true;
 		float kneelRiseShare = 0.75f;
 		float kneelHeight = 12.0f;
