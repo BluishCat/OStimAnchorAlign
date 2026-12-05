@@ -80,6 +80,7 @@ namespace OAA
 		float kneeClearance = 3.0f;     // ... knee bone of a kneeling actor
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
 		bool verbose = false;
+		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none
 		uint32_t pauseModifier = 0x2A;  // must be held with pauseKey, 0 = none

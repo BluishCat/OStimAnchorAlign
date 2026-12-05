@@ -33,3 +33,23 @@ OStimAnchorAlign includes third-party code:
    License: GPL-3.0-or-later WITH Modding Exception AND GPL-3.0 Linking Exception
    (with Corresponding Source); see EXCEPTIONS.md in the repository
    https://github.com/alandtse/CommonLibVR (ng branch)
+
+4. NSFW Scene Tilt Stage API header (src/NSTStageAPI.h), unmodified
+   Copyright (c) 2026 cashboxs (original author of TMS_NSFWSceneTilt / NSFW Scene Tilt)
+   License: GNU GPL-3.0-only, with additional terms under GPLv3 Section 7 (summary below)
+   https://www.nexusmods.com/skyrimspecialedition/mods/195012
+
+   Because this header is GPL-3.0-only, the combined OStimAnchorAlign binary is distributed under
+   GPL-3.0 (the "or later" option of OStimAnchorAlign's own code remains for that code alone).
+
+   Additional terms of the original material (TMS_NSFWSceneTilt ADDITIONAL_TERMS.md):
+   - 7(b) Preserve the copyright notices and author attributions identifying cashboxs as the
+     original author; distinguish original authorship from later contributions.
+   - 7(c) Do not misrepresent the origin of the material; mark modified versions as different
+     from the original; do not present unofficial versions as official releases.
+   - 7(d) No use of the original author's name or pseudonym for publicity or endorsement without
+     prior written permission (accurate attribution and factual references are permitted).
+   - 7(e) No trademark rights are granted in names associated with TMS_NSFWSceneTilt or TMS.
+   - 7(a) The original author disclaims warranties and liability to the extent permitted by law.
+   - 7(f) Anyone conveying the material with contractual assumptions of liability indemnifies the
+     original author against liability those assumptions directly impose on the author.

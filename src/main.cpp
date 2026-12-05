@@ -1,6 +1,7 @@
 #include "Aligner.h"
 #include "Environment.h"
 #include "OStimBridge.h"
+#include "NSTBridge.h"
 #include "PPABridge.h"
 #include "SceneScales.h"
 #include "SexLabBridge.h"
@@ -211,6 +212,7 @@ namespace
 					HUDAdvanceHook::Install();
 				}
 				OAA::PPA::Connect();  // optional: PPA's hole choice for guessed SexLab rules
+				OAA::NST::Connect();  // optional: align inside NSFW Scene Tilt's tilted stage
 				OAA::UI::Register();
 				UpdateAnimationHook<RE::Character>::Install(RE::VTABLE_Character[0], "Character");
 				UpdateAnimationHook<RE::PlayerCharacter>::Install(RE::VTABLE_PlayerCharacter[0], "PlayerCharacter");

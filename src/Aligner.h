@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Anchors.h"
+#include "NSTBridge.h"
 #include "Settings.h"
 
 namespace OAA
@@ -130,11 +131,17 @@ namespace OAA
 			RE::NiPoint3 lastWritten{};   // full local.translate we wrote last time
 			RE::NiPoint3 currentWorld{};  // smoothed world-space offset in effect
 			RE::NiPoint3 sampleSum{};
+			RE::NiPoint3 offsetWorld{};   // currentWorld as a world displacement (currentWorld is in stage space on an NST stage)
+			// NSFW Scene Tilt: our offset is held by its stage as our share (appliedLocal = the share, written = false)
+			bool staged = false;
+			uint64_t stageEpoch = 0;
+			uint64_t stageRevision = 0;
+			bool stageRejectLogged = false;
 
 			// per-frame scratch
 			RE::NiAVObject* root = nullptr;
 			RE::NiAVObject* parent = nullptr;
-			RE::NiPoint3 prevWorld{};
+			RE::NiPoint3 prevWorld{};  // our offset in effect, in solve space (= world, or NST stage space)
 			RE::NiPoint3 heelWorld{};  // world-space heel lift in effect (NiOverride's + the part we restore)
 			RE::NiPoint3 restoreWorld{};  // world-space heel lift we add back (OStim removed it, actor stands)
 			float shoeHeel = 0.0f;        // heel height of the worn shoes (HH_OFFSET / SDTA), NPC-local units
@@ -222,11 +229,18 @@ namespace OAA
 			Anchors::FurniturePolicy furniturePolicy;
 			RE::ObjectRefHandle furniture;
 			uint32_t probeFrame = 0;
+			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
+			NST::Frame stage;
+			bool stageWasReady = false;
+			uint64_t stageEpoch = 0;
+			uint64_t stageRevision = 0;
+			std::string stageWait;  // last logged reason for waiting
 		};
 
 		Aligner() = default;
 
 		bool UpdateThread(ThreadState& a_state, float a_delta);
+		bool UpdateStage(ThreadState& a_state);  // NSFW Scene Tilt's stage for this frame; false = wait
 		static RE::NiAVObject* FindBone(ActorState& a_actor, const std::string& a_anchor, const Anchors& a_anchors);
 		static bool PPAAllows(const Constraint& a_c, const ActorState& a_A, const ActorState& a_B);
 		static inline std::atomic<bool> s_penisBase{ true };  // [PPA] bPenisBase (read by FindBone)

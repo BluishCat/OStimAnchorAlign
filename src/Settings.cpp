@@ -116,6 +116,7 @@ namespace OAA
 		s.bodyClearance = std::clamp(ReadFloat(L"Furniture", L"fBodyClearance", s.bodyClearance), 0.0f, 30.0f);
 		s.kneeClearance = std::clamp(ReadFloat(L"Furniture", L"fKneeClearance", s.kneeClearance), 0.0f, 30.0f);
 		s.maxLift = std::clamp(ReadFloat(L"Furniture", L"fMaxLift", s.maxLift), 0.0f, 60.0f);
+		s.nst = ReadInt(L"NST", L"bEnabled", 1) != 0;
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
 		return s;
@@ -210,6 +211,7 @@ namespace OAA
 		WriteFloat(L"Furniture", L"fBodyClearance", bodyClearance);
 		WriteFloat(L"Furniture", L"fKneeClearance", kneeClearance);
 		WriteFloat(L"Furniture", L"fMaxLift", maxLift);
+		WriteInt(L"NST", L"bEnabled", nst ? 1 : 0);
 		WriteInt(L"Debug", L"bVerboseLog", verbose ? 1 : 0);
 		WriteInt(L"Debug", L"iUpdateHook", updateHook);
 	}

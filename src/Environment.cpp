@@ -95,7 +95,7 @@ namespace OAA::Environment
 		const auto plugins = SKSEPlugins();
 		// versions of the DLLs that matter most for scenes (frameworks, skeleton / body editors)
 		static constexpr std::array kKey{ "ostim.dll"sv, "sexlabutil.dll"sv, "papyrusutil.dll"sv, "skee64.dll"sv, "skeevr.dll"sv,
-			"thenewgentleman.dll"sv, "obody.dll"sv, "accuratepenetration.dll"sv, "hdtsmp64.dll"sv, "cbp.dll"sv };
+			"thenewgentleman.dll"sv, "obody.dll"sv, "accuratepenetration.dll"sv, "tms_nsfwscenetilt.dll"sv, "hdtsmp64.dll"sv, "cbp.dll"sv };
 		std::string key;
 		for (const auto& m : plugins) {
 			const auto lower = Lower(m.name);

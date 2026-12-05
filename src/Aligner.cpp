@@ -2,6 +2,7 @@
 #include "Environment.h"
 
 #include "LegIK.h"
+#include "NSTBridge.h"
 #include "PPABridge.h"
 
 namespace OAA
@@ -683,7 +684,7 @@ namespace OAA
 		// world position the bone would have if its actor had reference height (and no offset of ours)
 		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
 			const auto rootP = s.root->world.translate;
-			return rootP + (p - s.currentWorld - rootP - s.heelWorld) / s.RefRatio();
+			return rootP + (p - s.offsetWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
 		// the player's head is the headset in VR. An actor classed as lying (which also covers sitting
 		// on the floor and riding) is skipped only when the body is horizontal (head not much higher
@@ -963,6 +964,16 @@ namespace OAA
 		a_actor.spine = SpineState{};
 		ReleaseNeck(a_actor.neck);
 		a_actor.neck = NeckState{};
+		if (a_actor.staged) {
+			// NSFW Scene Tilt holds our offset as a share of its stage: release it (never write the node)
+			NST::Scope scope;
+			uint32_t code = 0;
+			if (!NST::Release(a_actor.formID, a_actor.stageEpoch, a_actor.stageRevision, &code)) {
+				logger::info("actor {:08X}: NSFW Scene Tilt did not take the share release (code {}); its stage is probably gone already", a_actor.formID, code);
+			}
+			a_actor.staged = false;
+			a_actor.appliedLocal = {};
+		}
 		if (!a_actor.written || !a_actor.npcNode) {
 			return;
 		}
@@ -1088,7 +1099,7 @@ namespace OAA
 		// world position the bone would have if its actor had reference height (and no offset of ours)
 		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
 			const auto rootP = s.root->world.translate;
-			return rootP + (p - s.currentWorld - rootP - s.heelWorld) / s.RefRatio();
+			return rootP + (p - s.offsetWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
 
 		// 2. per hand: nearest target among this stage's hand rules (in reference space)
@@ -1434,6 +1445,91 @@ namespace OAA
 		}
 	}
 
+	bool Aligner::UpdateStage(ThreadState& a_state)
+	{
+		auto& stage = a_state.stage;
+		const auto n = a_state.actors.size();
+		std::vector<RE::FormID> ids(n, 0);
+		auto query = [&](std::string* a_why) {
+			for (size_t i = 0; i < n; ++i) {
+				const auto actor = a_state.actors[i].handle.get();
+				ids[i] = actor ? actor->GetFormID() : 0;
+			}
+			if (!a_state.settings.nst) {
+				stage.ready = false;
+				stage.baseline.assign(n, RE::NiPoint3{});
+				return NST::State::kOriginal;
+			}
+			return NST::Query(ids, stage, a_why);
+		};
+		auto wait = [&](const std::string& a_why) {
+			if (a_why != a_state.stageWait) {
+				a_state.stageWait = a_why;
+				logger::info("thread {}: waiting for NSFW Scene Tilt's stage ({})", a_state.threadID, a_why);
+			}
+			a_state.failReason = "waiting for NSFW Scene Tilt's stage: " + a_why;
+			return false;
+		};
+
+		std::string why;
+		auto st = query(&why);
+		if (st == NST::State::kWait) {
+			return wait(why);
+		}
+		if (st == NST::State::kReady) {
+			// an offset we wrote into the node before NST took over goes back first
+			bool withdrawn = false;
+			for (size_t i = 0; i < n; ++i) {
+				auto& a = a_state.actors[i];
+				if (!a.written || !a.npcNode) {
+					continue;
+				}
+				uint32_t code = 0;
+				if (!NST::Withdraw(ids[i], stage, a.lastWritten, a.appliedLocal, &code)) {
+					return wait(std::format("it refused to withdraw our earlier offset {} of {:08X} (code {})", Fmt(a.appliedLocal), ids[i], code));
+				}
+				logger::info("thread {} actor {:08X}: earlier offset {} withdrawn for NSFW Scene Tilt's stage (code {})", a_state.threadID, ids[i],
+					Fmt(a.appliedLocal), code);
+				a.written = false;
+				a.appliedLocal = {};
+				withdrawn = true;
+			}
+			if (withdrawn) {
+				st = query(&why);
+				if (st == NST::State::kWait) {
+					return wait(why);
+				}
+			}
+		}
+		a_state.stageWait.clear();
+
+		const bool ready = st == NST::State::kReady;
+		if (ready != a_state.stageWasReady || (ready && (stage.epoch != a_state.stageEpoch || stage.revision != a_state.stageRevision))) {
+			// new, changed or ended stage: shares of the old one are gone and the bones moved, so the
+			// stage's averaging starts over
+			for (auto& a : a_state.actors) {
+				if (a.staged) {
+					a.staged = false;
+					a.appliedLocal = {};
+				}
+				a.sampleSum = {};
+			}
+			a_state.timer = 0.0f;
+			a_state.samples = 0;
+			a_state.sampleLogged = false;
+			if (ready) {
+				logger::info("thread {}: on NSFW Scene Tilt's stage (NST thread {}, epoch {}, revision {}, tilt {:.1f} deg, pivot {}): solving in stage space", a_state.threadID,
+					stage.thread, stage.epoch, stage.revision, std::acos(std::clamp(stage.rot.entry[2][2], -1.0f, 1.0f)) * 57.2958f, Fmt(stage.pivot));
+			} else if (a_state.stageWasReady) {
+				logger::info("thread {}: NSFW Scene Tilt's stage ended, own alignment again", a_state.threadID);
+			}
+			a_state.stageWasReady = ready;
+			a_state.stageEpoch = stage.epoch;
+			a_state.stageRevision = stage.revision;
+		}
+		return true;
+	}
+
 	bool Aligner::UpdateThread(ThreadState& a_state, float a_delta)
 	{
 		const auto& cfg = a_state.settings;
@@ -1443,6 +1539,15 @@ namespace OAA
 			a_state.failReason = "no actors";
 			return false;
 		}
+
+		// NSFW Scene Tilt: inside its tilted stage we solve in stage space and NST owns the NPC node
+		// (our offset goes through its API). While it sets the stage up, nothing is written.
+		NST::Scope nstScope;
+		if (!UpdateStage(a_state)) {
+			return false;
+		}
+		const auto& stage = a_state.stage;
+		auto SP = [&](const RE::NiAVObject* a_bone) { return stage.ToStage(a_bone->world.translate); };
 
 		// [LegIK] bKeepFeetOnFloor only makes up for an actor placed LOWER than its partners (OStim's
 		// alignment menu, SexLab's position adjust): the frameworks put every actor of a scene at the
@@ -1487,6 +1592,7 @@ namespace OAA
 				}
 				a.spine = SpineState{};
 				a.written = false;
+				a.staged = false;
 				a.appliedLocal = {};
 				a.currentWorld = {};
 			}
@@ -1516,8 +1622,8 @@ namespace OAA
 					a.height = 1.0f;
 				}
 			}
-			// world-space effect of what we wrote last frame (the bones we read were posed with it)
-			a.prevWorld = (a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale;
+			// effect of what we wrote last frame (the bones we read were posed with it), in solve space
+			a.prevWorld = stage.VecToStage((a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale);
 			if (a.creature) {
 				// the creature is the reference of the scene: never moved, no heels, no IK
 				a.heelWorld = {};
@@ -1538,8 +1644,9 @@ namespace OAA
 			a.heelWorld = {};
 			RE::NiPoint3 baseLocal{};
 			{
+				// on NST's stage the node also carries its tilt; its baseline is the node's own offset
 				const auto& t = npc->local.translate;
-				baseLocal = (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.appliedLocal : t;
+				baseLocal = stage.ready ? stage.baseline[ai] : (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.appliedLocal : t;
 				if (baseLocal.SqrLength() < 0.0001f || baseLocal.Length() > 40.0f) {
 					baseLocal = {};  // nothing, or not a heel offset
 				}
@@ -1568,7 +1675,7 @@ namespace OAA
 			// surface probe: the floor under a bone is the higher of the scene's base (OStim puts it
 			// on the bed / table top) and the collision found below the bone (chair seats, which
 			// OStim leaves at floor level, beds and tables of other sizes than the markers expect)
-			const bool probeOn = on && a_state.furniturePolicy.probe &&
+			const bool probeOn = on && !stage.ready && a_state.furniturePolicy.probe &&
 			                     (cfg.surfaceProbe == 2 || (cfg.surfaceProbe == 1 && !a_state.furnitureTypes.empty()));
 			if (probeOn) {
 				const bool window = cfg.mode == Mode::kRealtime ? (a_state.probeFrame % 15 == 0) :
@@ -1597,7 +1704,7 @@ namespace OAA
 					const bool isFoot = bi < 2;
 					// planted bones sit where the IK put them: animated pose + the lift share
 					const float drop = (planted && isFoot) ? a.ikLift + a.footRaiseApplied : (plantedKnees && !isFoot) ? a.ikLift : a.prevWorld.z;
-					legAbs[bi] = bone->world.translate.z - drop;
+					legAbs[bi] = SP(bone).z - drop;
 					const float z = legAbs[bi] - floorAt(bi);
 					a.supportHeight = std::min(a.supportHeight, z);
 					if (!isFoot && z < kneeZ) {
@@ -1620,7 +1727,8 @@ namespace OAA
 			// the scene stands on a slope or a step. Feet the animation has on the floor are then
 			// raised onto it by the leg IK (knees bend) instead of sinking in.
 			a.footRaiseTarget = 0.0f;
-			a.lowered = topBase > -1e30f ? std::max(0.0f, topBase - actor->GetPositionZ()) : 0.0f;
+			// (on NST's stage the slope is NST's business: no floor probes)
+			a.lowered = !stage.ready && topBase > -1e30f ? std::max(0.0f, topBase - actor->GetPositionZ()) : 0.0f;
 			if (a.lowered < 1.0f) {
 				a.lowered = 0.0f;
 				a.footFloor.fill(std::numeric_limits<float>::quiet_NaN());
@@ -1668,11 +1776,11 @@ namespace OAA
 			// bend down nor rise, whatever the legs do (legs up on a partner's shoulders, etc.)
 			float pelvisZ = 1e9f, chestZ = 1e9f, pelvisAbs = std::numeric_limits<float>::quiet_NaN(), chestAbs = pelvisAbs;
 			if (const auto b = root->GetObjectByName(kPelvis)) {
-				pelvisAbs = b->world.translate.z - a.prevWorld.z;
+				pelvisAbs = SP(b).z - a.prevWorld.z;
 				pelvisZ = pelvisAbs - baseZ;
 			}
 			if (const auto b = root->GetObjectByName(kSpine2)) {
-				chestAbs = b->world.translate.z - a.prevWorld.z;
+				chestAbs = SP(b).z - a.prevWorld.z;
 				chestZ = chestAbs - baseZ;
 			}
 			// sitting / lying on a raised surface (chair seat, bench, table, a bed OStim didn't
@@ -1716,7 +1824,7 @@ namespace OAA
 			a.kneelRiseMax = 0.0f;
 			bool kneelNow = false;
 			if (const auto thighL = root->GetObjectByName(kThighL)) {
-				const float hipAbs = thighL->world.translate.z - a.prevWorld.z;
+				const float hipAbs = SP(thighL).z - a.prevWorld.z;
 				const float hipZ = hipAbs - kneeFloor;  // above the surface the knees are on
 				kneelNow = a.grounded && !a.lying && torsoUpright && kneeZ < cfg.kneelHeight * a.height && hipZ > cfg.kneelMinHipHeight * a.height;
 				if (const auto calfL = root->GetObjectByName(kSupportBones[2]); calfL && kneeAbs < 1e8f) {
@@ -1732,7 +1840,7 @@ namespace OAA
 				auto rel = [&](float v) { return std::isnan(v) || v > 1e8f ? "-"s : std::format("{:+.1f}", v - baseZ); };
 				float hipRel = std::numeric_limits<float>::quiet_NaN();
 				if (const auto t = root->GetObjectByName(kThighL)) {
-					hipRel = t->world.translate.z - a.prevWorld.z;
+					hipRel = SP(t).z - a.prevWorld.z;
 				}
 				a.heights = std::format("pelvis{} chest{} hip{} knee{} feet{}/{} kneeSurface{}", rel(pelvisAbs), rel(chestAbs), rel(hipRel), rel(kneeAbs),
 					rel(legAbs[0]), rel(legAbs[1]), rel(kneeFloor));
@@ -1846,7 +1954,7 @@ namespace OAA
 				}
 				const float h = scaled ? s.RefRatio() : 1.0f;
 				// prevWorld removed everything we wrote; the heel we restore is part of the pose again
-				const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
+				const auto rel = SP(bone) - s.prevWorld - s.root->world.translate + s.restoreWorld;
 				return rel - (rel - s.heelWorld) / h;
 			};
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)) });
@@ -1854,7 +1962,7 @@ namespace OAA
 			if (c.group >= 0) {
 				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
 					const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
-					const auto rel = bone->world.translate - s.prevWorld - s.root->world.translate + s.restoreWorld;
+					const auto rel = SP(bone) - s.prevWorld - s.root->world.translate + s.restoreWorld;
 					return (rel - s.heelWorld) / h;
 				};
 				// PPA has this penis in another hole: listed so it's dropped, but never near enough
@@ -2127,11 +2235,17 @@ namespace OAA
 			}
 
 			// --- 5. write into the "NPC" node (local space of its parent) ---
+			// currentWorld is in solve space: on NST's stage, turn it into a world displacement first
+			a.offsetWorld = stage.VecToWorld(a.currentWorld);
 			const float ps = a.parent->world.scale > 0.0001f ? a.parent->world.scale : 1.0f;
-			const auto local = (a.parent->world.rotate.Transpose() * a.currentWorld) / ps;
+			const auto toLocal = [&](const RE::NiPoint3& a_solve) { return (a.parent->world.rotate.Transpose() * stage.VecToWorld(a_solve)) / ps; };
+			const auto local = toLocal(a.currentWorld);
 			// what gets written also lifts the heels back; the leg IK only gets the alignment part, so
 			// the feet end up on the floor at heel height instead of being planted where OStim sank them
-			const auto writeLocal = local + RE::NiPoint3{ 0.0f, 0.0f, a.restoreLocal };
+			// (on NST's stage "up" is the stage's up)
+			const auto restoreLocal = stage.ready ? toLocal((a.parent->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, a.restoreLocal }) * ps) :
+			                                        RE::NiPoint3{ 0.0f, 0.0f, a.restoreLocal };
+			const auto writeLocal = local + restoreLocal;
 
 			// Leave the skeleton completely alone when there is nothing to apply, so other skeleton
 			// editors (Fabulous Poser etc.) aren't overwritten every frame. Remove our offset once
@@ -2140,7 +2254,35 @@ namespace OAA
 			if (a.currentWorld.SqrLength() < 1e-4f) {
 				a.currentWorld = {};
 			}
-			if (!nothing || a.written) {
+			if (stage.ready) {
+				// NST owns the node: hand it our absolute share (zero releases it); never write it ourselves
+				const RE::NiPoint3 share = nothing ? RE::NiPoint3{} : writeLocal;
+				if (!LegIK::Finite(share)) {
+					if (!a.nanLogged) {
+						a.nanLogged = true;
+						logger::warn("thread {} actor {:08X}: non-finite stage share not submitted", a_state.threadID, a.formID);
+					}
+				} else if ((!nothing || a.staged) && (!a.staged || !Near(share, a.appliedLocal, 0.0005f))) {
+					uint32_t code = 0;
+					const bool ok = nothing ? NST::Release(a.formID, stage.epoch, stage.revision, &code) : NST::Submit(a.formID, stage, share, &code);
+					if (ok) {
+						if (!a.staged && !nothing && cfg.verbose) {
+							logger::info("thread {} actor {:08X}: offset handed to NSFW Scene Tilt's stage (code {})", a_state.threadID, a.formID, code);
+						}
+						a.staged = !nothing;
+						a.stageEpoch = stage.epoch;
+						a.stageRevision = stage.revision;
+						a.appliedLocal = nothing ? RE::NiPoint3{} : share;
+						a.stageRejectLogged = false;
+						RE::NiUpdateData ud{};
+						a.npcNode->Update(ud);
+					} else if (!a.stageRejectLogged) {
+						a.stageRejectLogged = true;
+						logger::warn("thread {} actor {:08X}: NSFW Scene Tilt refused our offset {} (code {}); the actor keeps NST's placement", a_state.threadID,
+							a.formID, Fmt(share), code);
+					}
+				}
+			} else if (!nothing || a.written) {
 				auto& t = a.npcNode->local.translate;
 				const RE::NiPoint3 base = (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.appliedLocal : t;
 				if (nothing) {
@@ -2180,8 +2322,8 @@ namespace OAA
 			// the feet go up by footRaise on top of what our own lowering asks for
 			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(a.currentWorld.z, 0.0f))) : 0.0f;
 			const bool standIK = standing && (a.currentWorld.z < -0.3f || raise > 0.3f);
-			const auto ikLocal = liftPart > 0.0f ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart })) / ps :
-			                     raise > 0.0f  ? (a.parent->world.rotate.Transpose() * (a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, raise })) / ps :
+			const auto ikLocal = liftPart > 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart }) :
+			                     raise > 0.0f  ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, raise }) :
 			                                     local;
 			a.ikLift = kneelIK ? liftPart : 0.0f;
 			a.footRaiseApplied = 0.0f;
@@ -2264,6 +2406,21 @@ namespace OAA
 				}
 			}
 			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s);
+			if (stage.ready) {
+				// is "stage space = the untilted scene" true? feet should sit near the actor's base there
+				std::string g;
+				for (size_t i = 0; i < n; ++i) {
+					const auto& a = a_state.actors[i];
+					const auto lf = a.root ? a.root->GetObjectByName(kSupportBones[0]) : nullptr;
+					const auto rf = a.root ? a.root->GetObjectByName(kSupportBones[1]) : nullptr;
+					const float base = a.root ? a.root->world.translate.z : 0.0f;
+					g += std::format(" [{}] base={:.1f} feet(stage-base)={:+.1f}/{:+.1f} feet(world-base)={:+.1f}/{:+.1f} baseline={} share={}", i, base,
+						lf ? SP(lf).z - base : 0.0f, rf ? SP(rf).z - base : 0.0f, lf ? lf->world.translate.z - base : 0.0f, rf ? rf->world.translate.z - base : 0.0f,
+						i < stage.baseline.size() ? Fmt(stage.baseline[i]) : "-"s, a.staged ? Fmt(a.appliedLocal) : "-"s);
+				}
+				logger::info("thread {} on NSFW Scene Tilt's stage (epoch {}, revision {}, tilt {:.1f} deg, pivot {}):{}", a_state.threadID, stage.epoch,
+					stage.revision, std::acos(std::clamp(stage.rot.entry[2][2], -1.0f, 1.0f)) * 57.2958f, Fmt(stage.pivot), g);
+			}
 			if (std::ranges::any_of(a_state.actors, [](const ActorState& a) { return a.probed; })) {
 				// surface under each probed bone, relative to the scene base (root), and what was hit
 				static constexpr std::array<const char*, 6> kNames{ "Lfoot", "Rfoot", "Lknee", "Rknee", "pelvis", "chest" };
