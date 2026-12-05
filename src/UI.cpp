@@ -399,9 +399,6 @@ namespace OAA::UI
 					"0 = 手は前腕と一緒に回ります。1 = アニメのひねりを残します（0.10.2 より前の動作）。");
 				Slider("Let go distance (x touch distance)", "手を離す距離（触る距離の倍率）", "release", &g_cfg.handRelease, 1.0f, 3.0f, "%.2f");
 				Check("Skip arms whose meshes can't follow", "皮膚が追従できない腕には使わない", "skipskin", &g_cfg.skipUnboundSkin);
-				Check("Handjob with PPA: hand onto the shaft line", "PPAがあるとき手コキは竿の線に手を合わせる", "ppa", &g_cfg.yieldPenisToPPA);
-				Help("With PPA (Penetration Physics) installed, the shaft bends toward the hand by itself. Aiming the hand at the shaft too made both chase each other, so the hand only moves onto the line of the shaft.",
-					"PPA（Penetration Physics）が入っていると、ペニスの竿が手に合わせて曲がります。手まで竿を狙うと互いに追いかけ合うので、手は竿の線の上に寄せるだけにします。");
 				Help("Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",
 					"一部のメッシュ（バニラの男性の体、バニラの手、多くのバニラの服）は、前腕や指の皮膚が腕IKについてこられず、引き伸ばされて裂けます。その腕には腕IKを使いません。");
 				Slider("Hand smoothing (s)", "手のなめらかさ（秒）", "handsmooth", &g_cfg.handSmoothSeconds, 0.0f, 1.0f);

@@ -65,7 +65,7 @@ namespace OAA
 			static const bool loaded = [] {
 				const bool l = GetModuleHandleW(L"AccuratePenetration.dll") != nullptr;
 				if (l) {
-					logger::info("PPA (AccuratePenetration.dll) is loaded: handjob hands go to the nearest point on the shaft line, PPA bends the shaft to them ([ArmIK] bYieldPenisToPPA)");
+					logger::info("PPA (AccuratePenetration.dll) is loaded");
 				}
 				return l;
 			}();
@@ -1124,41 +1124,6 @@ namespace OAA
 							continue;
 						}
 						auto& Bt = a_state.actors[hr.b];
-						// PPA (AccuratePenetration) bends the shaft toward a gripping hand; aiming the hand at
-						// a shaft bone as well made both chase each other (penis wandering about). With PPA,
-						// the hand goes to the nearest point on the base->tip line instead: only the offset
-						// sideways from the shaft is removed, so when PPA has turned the shaft to the hand the
-						// target is the hand itself (no chase), and any shaft length or angle still gets a grip.
-						if (hr.target == "penis" && cfg.yieldPenisToPPA && PPALoaded() && Bt.root) {
-							static const RE::BSFixedString kGenBase{ "NPC Genitals01 [Gen01]" };
-							static const std::array<RE::BSFixedString, 3> kGenTip{ RE::BSFixedString{ "NPC Genitals06 [Gen06]" },
-								RE::BSFixedString{ "NPC Genitals05 [Gen05]" }, RE::BSFixedString{ "NPC Genitals04 [Gen04]" } };
-							auto* base = Bt.root->GetObjectByName(kGenBase);
-							RE::NiAVObject* tip = nullptr;
-							for (const auto& nm : kGenTip) {
-								if ((tip = Bt.root->GetObjectByName(nm)) != nullptr) {
-									break;
-								}
-							}
-							if (base && tip) {
-								const auto B0 = base->world.translate, T0 = tip->world.translate;
-								const auto axis = T0 - B0;
-								const float len2 = axis.Dot(axis);
-								if (len2 > 1e-4f) {
-									const float t = std::clamp((handPos - B0).Dot(axis) / len2, 0.0f, 1.0f);
-									const auto onShaft = B0 + axis * t;
-									const float d = (handPos - onShaft).Length();
-									if (d < best) {
-										best = d;
-										desired = onShaft;
-										target = &hr.target;
-										arm.gap = handPos - onShaft;
-										arm.targetBone.reset(t < 0.5f ? base : tip);
-									}
-									continue;
-								}
-							}
-						}
 						const auto& targets = HandTargets(Bt, hr.target);
 						for (const auto& bone : targets) {
 							const auto tp = bone->world.translate;

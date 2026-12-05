@@ -67,8 +67,6 @@
     "0 = the hand turns around the forearm with it. 1 = the hand keeps the animation's twist (before 0.10.2).": "0 = the hand turns around the forearm with it. 1 = the hand keeps the animation's twist (before 0.10.2).",
     "Let go distance (x touch distance)": "Let go distance (x touch distance)",
     "Skip arms whose meshes can't follow": "Skip arms whose meshes can't follow",
-    "Handjob with PPA: hand onto the shaft line": "Handjob with PPA: hand onto the shaft line",
-    "With PPA (Penetration Physics) installed, the shaft bends toward the hand by itself. Aiming the hand at the shaft too made both chase each other, so the hand only moves onto the line of the shaft.": "With PPA (Penetration Physics) installed, the shaft bends toward the hand by itself. Aiming the hand at the shaft too made both chase each other, so the hand only moves onto the line of the shaft.",
     "Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.": "Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",
     "Hand smoothing (s)": "Hand smoothing (s)",
     "Neck IK": "Neck IK",
