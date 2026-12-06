@@ -372,6 +372,7 @@ namespace OAA
 	void Aligner::OnNodeChanged(SceneSnapshot a_snapshot)
 	{
 		const auto settings = Settings::Load();
+		_vrReapply = REL::Module::IsVR() && settings.LegIKOn() ? settings.vrLegIKReapply : 0;
 		Environment::LogSettingsIfChanged(settings);
 		s_penisBase.store(settings.ppaPenisBase, std::memory_order_relaxed);
 
@@ -513,6 +514,7 @@ namespace OAA
 	void Aligner::ApplySettings(const Settings& a_settings)
 	{
 		std::scoped_lock lock(_lock);
+		_vrReapply = REL::Module::IsVR() && a_settings.LegIKOn() ? a_settings.vrLegIKReapply : 0;
 		const bool baseChanged = s_penisBase.exchange(a_settings.ppaPenisBase, std::memory_order_relaxed) != a_settings.ppaPenisBase;
 		for (auto& [id, t] : _threads) {
 			t.settings = a_settings;
@@ -683,7 +685,7 @@ namespace OAA
 
 		// world position the bone would have if its actor had reference height (and no offset of ours)
 		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
-			const auto rootP = s.root->world.translate;
+			const auto rootP = s.base;
 			return rootP + (p - s.offsetWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
 		// the player's head is the headset in VR. An actor classed as lying (which also covers sitting
@@ -714,7 +716,7 @@ namespace OAA
 				return false;  // sitting / riding: upright torso
 			}
 			// head above the floor, or the surface under the body when it was measured (bed, table)
-			float floor = a.root->world.translate.z;
+			float floor = a.base.z;
 			if (a.probed) {
 				for (size_t k = 4; k < a.surface.size(); ++k) {  // pelvis, chest
 					if (!std::isnan(a.surface[k])) {
@@ -1015,6 +1017,45 @@ namespace OAA
 		(void)a_actor;  // diagnostics only; the IK runs from the per-frame update
 	}
 
+	void Aligner::OnDraw()
+	{
+		_drawCalls.fetch_add(1, std::memory_order_relaxed);
+		if (_vrReapply.load(std::memory_order_relaxed) == 0 || IsPaused() || _ikCount.load(std::memory_order_relaxed) == 0) {
+			return;
+		}
+		std::scoped_lock ikLock(_ikLock);
+		for (auto& [fid, e] : _ik) {
+			if (!e.applied || !e.calf) {
+				continue;
+			}
+			bool same = true;
+			const auto& m = e.calf->local.rotate;
+			for (int r = 0; r < 3 && same; ++r) {
+				for (int c = 0; c < 3; ++c) {
+					if (std::fabs(m.entry[r][c] - e.calfLocal.entry[r][c]) > 1e-4f) {
+						same = false;
+						break;
+					}
+				}
+			}
+			if (same) {
+				_drawKept.fetch_add(1, std::memory_order_relaxed);
+				continue;  // our bend from Main::Update is still there
+			}
+			const auto actor = RE::TESForm::LookupByID<RE::Actor>(fid);
+			const auto root = actor ? actor->Get3D(false) : nullptr;
+			if (!root) {
+				continue;
+			}
+			const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand);
+			if (r.applied) {
+				e.calf.reset(r.calf);
+				e.calfLocal = r.calfLocal;
+				_drawRebent.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	}
+
 	void Aligner::UpdateArms(ThreadState& a_state, float a_delta)
 	{
 		static const std::array<std::array<RE::BSFixedString, 3>, 2> kArms{ std::array<RE::BSFixedString, 3>{ "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" },
@@ -1098,7 +1139,7 @@ namespace OAA
 
 		// world position the bone would have if its actor had reference height (and no offset of ours)
 		auto ref = [](const ActorState& s, const RE::NiPoint3& p) {
-			const auto rootP = s.root->world.translate;
+			const auto rootP = s.base;
 			return rootP + (p - s.offsetWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
 
@@ -1115,8 +1156,8 @@ namespace OAA
 		const float alpha = cfg.handSmoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.handSmoothSeconds);
 		for (size_t i = 0; i < n; ++i) {
 			auto& A = a_state.actors[i];
-			if (A.creature) {
-				continue;
+			if (A.creature || A.vrPlayer) {
+				continue;  // the VR player's arms follow the controllers
 			}
 			const auto down = A.root->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -1.0f };
 			for (size_t k = 0; k < 2; ++k) {
@@ -1407,6 +1448,10 @@ namespace OAA
 			if (!_threads.empty()) {
 				logger::info("heartbeat: {} frames in the last {:.1f}s, {} active thread(s), {} UpdateAnimation calls", frames,
 					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0));
+				if (REL::Module::IsVR()) {
+					logger::info("VR draw: {} calls, leg bend still there {} / bent again {} (reapply {})", _drawCalls.exchange(0), _drawKept.exchange(0),
+						_drawRebent.exchange(0), _vrReapply.load());
+				}
 			}
 			frames = 0;
 			lastBeat = now;
@@ -1557,7 +1602,7 @@ namespace OAA
 		float topBase = -std::numeric_limits<float>::max();
 		for (const auto& a : a_state.actors) {
 			if (const auto ref = a.handle.get(); ref && a.grounded) {
-				topBase = std::max(topBase, ref->GetPositionZ());
+				topBase = std::max(topBase, a.vrPlayer ? a.base.z : ref->GetPositionZ());
 			}
 		}
 
@@ -1601,6 +1646,14 @@ namespace OAA
 			a.isPlayer = actor->IsPlayerRef();
 			a.formID = actor->GetFormID();
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
+			// VR: the player's 3D root follows the headset (room-scale) while the body (VRIK) is
+			// drawn where the skeleton root is, so that is the player's base; the player is never moved
+			a.vrPlayer = a.isPlayer && REL::Module::IsVR();
+			a.base = (a.vrPlayer && npcRoot) ? npcRoot->world.translate : root->world.translate;
+			if (fresh && a.vrPlayer) {
+				logger::info("thread {} actor {:08X}: VR player, kept in place and measured from '{}' (3D root offset {})", a_state.threadID, a.formID,
+					npcRoot ? "NPC Root [Root]" : "3D root", Fmt(a.base - root->world.translate));
+			}
 			a.height = npcRoot ? npcRoot->world.scale : npc->world.scale;
 			if (!std::isfinite(a.height) || a.height <= 0.01f) {
 				a.height = 1.0f;
@@ -1651,7 +1704,7 @@ namespace OAA
 					baseLocal = {};  // nothing, or not a heel offset
 				}
 			}
-			if (cfg.heelAware) {
+			if (cfg.heelAware && !a.vrPlayer) {  // the VR player's base (skeleton root) already carries the heel
 				a.heelWorld = (a.parent->world.rotate * baseLocal) * a.parent->world.scale;
 			}
 			if (--a.shoeTimer <= 0) {
@@ -1671,7 +1724,7 @@ namespace OAA
 					plantedKnees = planted && it->second.kneel;
 				}
 			}
-			const float baseZ = root->world.translate.z;
+			const float baseZ = a.base.z;
 			// surface probe: the floor under a bone is the higher of the scene's base (OStim puts it
 			// on the bed / table top) and the collision found below the bone (chair seats, which
 			// OStim leaves at floor level, beds and tables of other sizes than the markers expect)
@@ -1728,12 +1781,12 @@ namespace OAA
 			// raised onto it by the leg IK (knees bend) instead of sinking in.
 			a.footRaiseTarget = 0.0f;
 			// (on NST's stage the slope is NST's business: no floor probes)
-			a.lowered = !stage.ready && topBase > -1e30f ? std::max(0.0f, topBase - actor->GetPositionZ()) : 0.0f;
+			a.lowered = !stage.ready && topBase > -1e30f ? std::max(0.0f, topBase - (a.vrPlayer ? a.base.z : actor->GetPositionZ())) : 0.0f;
 			if (a.lowered < 1.0f) {
 				a.lowered = 0.0f;
 				a.footFloor.fill(std::numeric_limits<float>::quiet_NaN());
-			} else if (on && cfg.legIK && cfg.keepFeetOnFloor) {
-				const auto rootPos = root->world.translate;
+			} else if (on && cfg.LegIKOn() && cfg.keepFeetOnFloor) {
+				const auto rootPos = a.base;
 				if (--a.footProbeTimer <= 0 || (rootPos - a.footProbePos).Length() > 0.5f) {
 					a.footProbeTimer = 30;
 					a.footProbePos = rootPos;
@@ -1871,7 +1924,7 @@ namespace OAA
 			// some packs), which sinks the shoes into the floor. Give it back while the actor stands on
 			// its feet; the alignment below then treats it like any other heel lift.
 			float wantRestore = 0.0f;
-			if (on && cfg.heelAware && cfg.restoreHeels && a.shoeHeel > 0.5f && a.grounded && !a.kneeling && !a.lying) {
+			if (on && cfg.heelAware && cfg.restoreHeels && !a.vrPlayer && a.shoeHeel > 0.5f && a.grounded && !a.kneeling && !a.lying) {
 				wantRestore = std::max(0.0f, a.shoeHeel - baseLocal.z);
 				if (wantRestore < 0.5f) {
 					wantRestore = 0.0f;
@@ -1954,7 +2007,7 @@ namespace OAA
 				}
 				const float h = scaled ? s.RefRatio() : 1.0f;
 				// prevWorld removed everything we wrote; the heel we restore is part of the pose again
-				const auto rel = SP(bone) - s.prevWorld - s.root->world.translate + s.restoreWorld;
+				const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
 				return rel - (rel - s.heelWorld) / h;
 			};
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)) });
@@ -1962,13 +2015,13 @@ namespace OAA
 			if (c.group >= 0) {
 				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
 					const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
-					const auto rel = SP(bone) - s.prevWorld - s.root->world.translate + s.restoreWorld;
+					const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
 					return (rel - s.heelWorld) / h;
 				};
 				// PPA has this penis in another hole: listed so it's dropped, but never near enough
 				const bool vetoed = cfg.ppaFollow && !PPAAllows(c, A, B);
-				const auto ra = refPos(A, boneA) + A.root->world.translate;
-				const auto rb = refPos(B, boneB) + B.root->world.translate;
+				const auto ra = refPos(A, boneA) + A.base;
+				const auto rb = refPos(B, boneB) + B.base;
 				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : (ra - rb).Length() });
 			}
 		}
@@ -2023,7 +2076,7 @@ namespace OAA
 		const auto humans = std::ranges::count_if(a_state.actors, [](const ActorState& s) { return !s.creature; });
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature) {
+			if (a.creature || a.vrPlayer) {
 				mobH[i] = mobBase[i] = mobZ[i] = 0.0f;
 				continue;
 			}
@@ -2089,20 +2142,20 @@ namespace OAA
 			//  - a kneeling actor may go UP (thighs swing up, knees planted) up to kneelRiseMax, never down;
 			//  - a grounded actor tied to a lifted one keeps its height (the lifted one takes it all).
 			// Where both a standing and a kneeling actor could move, fKneelRiseShare decides who does more.
-			const bool kneelLift = cfg.legIK && cfg.kneelLift;
+			const bool kneelLift = cfg.LegIKOn() && cfg.kneelLift;
 			auto isKneeler = [&](size_t i) { return kneelLift && a_state.actors[i].kneeling; };
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
-			auto rest = [&](size_t i) { return a_state.actors[i].creature ? 0.0f : a_state.actors[i].lift; };
+			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPlayer ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
-				if (a_state.actors[i].lying || a_state.actors[i].creature) {
+				if (a_state.actors[i].lying || a_state.actors[i].creature || a_state.actors[i].vrPlayer) {
 					zFix[i] = rest(i);
 				}
 			}
 			for (auto& r : rels) {
 				const bool ga = a_state.actors[r.a].grounded, gb = a_state.actors[r.b].grounded;
-				if (cfg.legIK && ga && !gb) {
+				if (cfg.LegIKOn() && ga && !gb) {
 					zFix[r.a] = rest(r.a);
-				} else if (cfg.legIK && gb && !ga) {
+				} else if (cfg.LegIKOn() && gb && !ga) {
 					zFix[r.b] = rest(r.b);
 				}
 			}
@@ -2110,7 +2163,7 @@ namespace OAA
 				const auto& a = a_state.actors[i];
 				if (!a.grounded) {
 					mobZ[i] = mobBase[i];
-				} else if (!cfg.legIK) {
+				} else if (!cfg.LegIKOn()) {
 					mobZ[i] = cfg.groundedZMobility * mobBase[i];
 				} else if (isKneeler(i)) {
 					mobZ[i] = cfg.kneelRiseShare * mobBase[i];
@@ -2120,7 +2173,7 @@ namespace OAA
 			}
 			for (size_t pass = 0; pass <= 2 * n; ++pass) {
 				solve();
-				if (!cfg.legIK) {
+				if (!cfg.LegIKOn()) {
 					break;
 				}
 				bool changed = false;
@@ -2149,7 +2202,7 @@ namespace OAA
 					break;
 				}
 			}
-			if (cfg.legIK) {
+			if (cfg.LegIKOn()) {
 				for (size_t i = 0; i < n; ++i) {
 					if (a_state.actors[i].grounded && !isKneeler(i)) {
 						solved[i].z = std::max(solved[i].z, -cfg.maxLegDrop * a_state.actors[i].height);
@@ -2160,7 +2213,7 @@ namespace OAA
 		// the lift out of a surface also applies without any rule (nothing else moves the actor)
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature || a.lift <= 0.0f) {
+			if (a.creature || a.vrPlayer || a.lift <= 0.0f) {
 				continue;
 			}
 			if (a.lying) {
@@ -2330,9 +2383,9 @@ namespace OAA
 			if (cfg.verbose && std::fabs(raise - a.footRaiseLogged) > 1.0f) {
 				a.footRaiseLogged = raise;
 				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below the highest partner's)",
-					a_state.threadID, a.formID, raise, a.footFloor[0] - a.root->world.translate.z, a.footFloor[1] - a.root->world.translate.z, a.lowered);
+					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered);
 			}
-			if (on && cfg.legIK && a.grounded && (kneelIK || standIK)) {
+			if (on && cfg.LegIKOn() && a.grounded && !a.vrPlayer && (kneelIK || standIK)) {
 				a.footRaiseApplied = kneelIK ? 0.0f : raise;
 				SetIK(a.formID, ikLocal, kneelIK);
 				// apply right here too: this runs after the animation pose was written and before
@@ -2413,7 +2466,7 @@ namespace OAA
 					const auto& a = a_state.actors[i];
 					const auto lf = a.root ? a.root->GetObjectByName(kSupportBones[0]) : nullptr;
 					const auto rf = a.root ? a.root->GetObjectByName(kSupportBones[1]) : nullptr;
-					const float base = a.root ? a.root->world.translate.z : 0.0f;
+					const float base = a.root ? a.base.z : 0.0f;
 					g += std::format(" [{}] base={:.1f} feet(stage-base)={:+.1f}/{:+.1f} feet(world-base)={:+.1f}/{:+.1f} baseline={} share={}", i, base,
 						lf ? SP(lf).z - base : 0.0f, rf ? SP(rf).z - base : 0.0f, lf ? lf->world.translate.z - base : 0.0f, rf ? rf->world.translate.z - base : 0.0f,
 						i < stage.baseline.size() ? Fmt(stage.baseline[i]) : "-"s, a.staged ? Fmt(a.appliedLocal) : "-"s);
@@ -2431,7 +2484,7 @@ namespace OAA
 						continue;
 					}
 					ps += std::format(" [{}]", i);
-					const float base = a.root->world.translate.z;
+					const float base = a.base.z;
 					for (size_t k = 0; k < a.surface.size(); ++k) {
 						ps += std::isnan(a.surface[k]) ? std::format(" {}=-", kNames[k]) : std::format(" {}={:+.1f}({})", kNames[k], a.surface[k] - base, a.surfaceRef[k]);
 					}

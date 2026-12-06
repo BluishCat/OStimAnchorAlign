@@ -63,6 +63,10 @@ namespace OAA
 		// after an actor's animation update: bend the legs of actors we lowered
 		void OnActorAnimated(RE::Actor* a_actor);
 
+		// Skyrim VR, Main::Draw (after the wand nodes, before rendering): bend the legs again if the
+		// pose was rewritten since Main::Update
+		void OnDraw();
+
 		// hotkey pause: while paused every correction fades out and the skeleton is left untouched
 		bool TogglePause() { return _paused = !_paused; }
 		bool IsPaused() const { return _paused.load(std::memory_order_relaxed); }
@@ -153,6 +157,8 @@ namespace OAA
 			// skeleton scale relative to the height the animation expects: the part to correct
 			float RefRatio() const { return height / sceneScale; }
 			bool isPlayer = false;
+			bool vrPlayer = false;        // the player in Skyrim VR: never moved, measured from the visible skeleton
+			RE::NiPoint3 base{};          // world base of the actor: its 3D root, or "NPC Root" for the VR player
 			bool creature = false;        // non-human skeleton/race: never moved, the reference of the scene
 			std::string race;             // race editor ID (log)
 			float supportHeight = 0.0f;  // lowest foot/calf bone above the actor's base
@@ -274,6 +280,8 @@ namespace OAA
 		std::unordered_map<RE::FormID, IKEntry> _ik;
 		std::atomic<size_t> _ikCount{ 0 };
 		std::atomic<uint32_t> _animCalls{ 0 };
+		std::atomic<uint32_t> _drawCalls{ 0 }, _drawKept{ 0 }, _drawRebent{ 0 }, _drawOffMain{ 0 };
+		std::atomic<int> _vrReapply{ 0 };  // [VR] iLegIKReapply in effect (read by the draw hook)
 		std::atomic<bool> _paused{ false };
 		bool _ikLogged = false;
 

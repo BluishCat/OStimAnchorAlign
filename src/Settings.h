@@ -16,6 +16,10 @@ namespace OAA
 		kNPCsOnly = 3  // the player stays put
 	};
 
+	// set by main.cpp once the VR Main::Draw hook is in place
+	inline std::atomic<bool> g_vrDrawHooked{ false };
+	inline bool VRDrawHooked() { return g_vrDrawHooked.load(std::memory_order_relaxed); }
+
 	struct Settings
 	{
 		bool enabled = true;
@@ -81,6 +85,11 @@ namespace OAA
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
 		bool verbose = false;
 		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage
+		// Skyrim VR: the leg bend made in Main::Update is re-posed before drawing, so in VR the legs
+		// are bent again in Main::Draw; without that hook leg IK stays off there (feet would sink)
+		bool vrLegIK = true;
+		int vrLegIKReapply = 1;  // 1 = bend again in Main::Draw after the VR wand node update, 0 = off (leg IK off in VR)
+		bool LegIKOn() const { return legIK && (!REL::Module::IsVR() || (vrLegIK && vrLegIKReapply == 1 && VRDrawHooked())); }
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none
 		uint32_t pauseModifier = 0x2A;  // must be held with pauseKey, 0 = none
