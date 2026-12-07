@@ -39,6 +39,11 @@ action metadata:
   Since 0.10.4, a standing actor placed lower than its partner with OStim's alignment menu (or
   SexLab's position adjust) also keeps its feet on the floor and bends the knees instead of sinking
   in (`bKeepFeetOnFloor`, up to `fMaxDrop`; slopes and uneven ground are left as they are).
+- **Tiptoe** (since 0.12.0, `fTiptoeMax`, `fTiptoeShare`): in a kiss between two standing actors the
+  shorter one rises on tiptoe instead of the taller one bending all the way down: the knees straighten,
+  then the heels come up with the balls of the feet on the floor (a foot the animation already points
+  down may come off the floor a little). It takes `fTiptoeShare` (35%) of the height gap, at most what
+  its legs and feet can carry. Not used with high heels.
 - In lift/carry scenes, only the lifted actor is moved vertically.
 - A kneeling actor (incl. sitting on heels) that is too low raises the hips by straightening the thighs;
   knees and feet stay planted. Actors lying on the floor are never moved vertically.
@@ -127,7 +132,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
-- **0.12.0**: touching hands follow the partner when you move an actor with OStim's alignment menu (Y) or SexLab's position adjust, instead of letting go (`[ArmIK] bFollowManualMove`, menu: "Hands follow manual alignment"). OStim: the move is measured against the scene's own actor offsets, so saved alignments re-applied on a later visit count too; SexLab: moves made during the stage. Beyond `fMaxShift` the hand lets go as before.
+- **0.12.0**: tiptoe: in a kiss between two standing actors the shorter one rises on tiptoe (knees straighten, heels come up, balls of the feet stay on the floor) and the taller one bends less (`[LegIK] fTiptoeMax` 8, `fTiptoeShare` 0.35; menu: Leg IK > Kiss: max tiptoe / shorter actor's share). How far is limited by what the legs and feet can carry (about 4 for a 0.82 partner of a 1.03 actor). Touching hands follow the partner when you move an actor with OStim's alignment menu (Y) or SexLab's position adjust, instead of letting go (`[ArmIK] bFollowManualMove`, menu: "Hands follow manual alignment"). OStim: the move is measured against the scene's own actor offsets, so saved alignments re-applied on a later visit count too; SexLab: moves made during the stage. Beyond `fMaxShift` the hand lets go as before.
 - **0.11.2**: Skyrim VR: leg IK is off by default (`[VR] bLegIK = 0`), because the knee bend doesn't show during live play yet and the feet sank into the floor. When the VR player is lifted, the grounded partner may now go down (with VR leg IK on). All runtimes: OAA's stage clock and sampling stop while the game is paused by a menu, so a scene started from a pausing menu is no longer measured in the previous animation's pose (standing actors classed as lying/kneeling). Reported and tested by Unitek1.
 - **0.11.1**: Skyrim VR fixes (reported and tested by Unitek1 with VRIK). The player is never moved in VR and is measured from the skeleton's `NPC Root` instead of the 3D root, which follows the headset; before, a standing player could be classed as kneeling or lying and the partner barely lowered. Leg IK now shows in VR: the legs are bent again in Main::Draw, right before drawing (new `[VR]` section, `bLegIK`, `iLegIKReapply`); without that hook leg IK stays off in VR. SE/AE unchanged.
 - **0.11.0**: NSFW Scene Tilt support: when NST (4.0+) tilts a scene onto a slope, the alignment is solved inside NST's tilted stage and handed to NST through its Stage API instead of both mods writing the same skeleton node (`[NST] bEnabled`). Floor probes are skipped on a tilted stage. Without NST nothing changes. Tested on AE 1.6.1170 with NST 4.0.1 (OStim standing kiss on 6.5° and 25.7° slopes, SexLab P+ 2.18.1 Billyy kissing on 25.7°). Thanks to cashboxs for the Stage API.

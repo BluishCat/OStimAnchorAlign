@@ -68,6 +68,8 @@ namespace OAA
 		s.kneelHeight = std::clamp(ReadFloat(L"LegIK", L"fKneelHeight", s.kneelHeight), 0.0f, 100.0f);
 		s.kneelMinHipHeight = std::clamp(ReadFloat(L"LegIK", L"fKneelMinHipHeight", s.kneelMinHipHeight), 0.0f, 200.0f);
 		s.maxKneelRise = std::clamp(ReadFloat(L"LegIK", L"fMaxKneelRise", s.maxKneelRise), 0.0f, 100.0f);
+		s.tiptoeMax = std::clamp(ReadFloat(L"LegIK", L"fTiptoeMax", s.tiptoeMax), 0.0f, 10.0f);
+		s.tiptoeShare = std::clamp(ReadFloat(L"LegIK", L"fTiptoeShare", s.tiptoeShare), 0.05f, 0.95f);
 		s.lyingHeight = std::clamp(ReadFloat(L"General", L"fLyingHeight", s.lyingHeight), 0.0f, 200.0f);
 		s.kneelTorsoUp = std::clamp(ReadFloat(L"LegIK", L"fKneelTorsoUp", s.kneelTorsoUp), 0.0f, 100.0f);
 		s.armIK = ReadInt(L"ArmIK", L"bEnabled", 1) != 0;
@@ -175,6 +177,8 @@ namespace OAA
 		WriteFloat(L"LegIK", L"fKneelHeight", kneelHeight);
 		WriteFloat(L"LegIK", L"fKneelMinHipHeight", kneelMinHipHeight);
 		WriteFloat(L"LegIK", L"fMaxKneelRise", maxKneelRise);
+		WriteFloat(L"LegIK", L"fTiptoeMax", tiptoeMax);
+		WriteFloat(L"LegIK", L"fTiptoeShare", tiptoeShare);
 		WriteFloat(L"LegIK", L"fKneelTorsoUp", kneelTorsoUp);
 		WriteInt(L"ArmIK", L"bEnabled", armIK ? 1 : 0);
 		WriteFloat(L"ArmIK", L"fReach", handReach);

@@ -198,6 +198,13 @@ namespace OAA
 			RE::NiPoint3 layoutBase{};      // no known layout: base at the start of the stage
 			RE::NiPoint3 manual{};
 			RE::NiPoint3 manualLogged{};
+			// tiptoe (kiss): world z the body went up, and the foot rotations we wrote
+			float tiptoe = 0.0f;
+			float tiptoeLogged = 0.0f;
+			float tiptoeCapLogged = -1.0f;
+			bool tipWritten = false;
+			std::array<RE::NiPointer<RE::NiAVObject>, 2> tipFoot;
+			std::array<RE::NiMatrix3, 2> tipLocal{};
 			std::array<ArmState, 2> arms;
 			SpineState spine;
 			NeckState neck;

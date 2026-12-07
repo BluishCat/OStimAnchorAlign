@@ -376,6 +376,12 @@ namespace OAA::UI
 			Slider("Kneeling actor's share", "膝立ち側の分担", "kneelshare", &g_cfg.kneelRiseShare, 0.05f, 0.95f);
 			Slider("Max raise", "上げる量の上限", "maxrise", &g_cfg.maxKneelRise, 0.0f, 40.0f, "%.0f");
 			EndDisabled();
+			Slider("Kiss: max tiptoe", "キス：背伸びの上限", "tiptoe", &g_cfg.tiptoeMax, 0.0f, 10.0f, "%.1f");
+			Help("When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.",
+				"立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。0でオフ。");
+			BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
+			Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
+			EndDisabled();
 			EndDisabled();
 
 			SeparatorText(T("Arm IK", "腕のIK"));

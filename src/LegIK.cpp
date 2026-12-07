@@ -369,6 +369,108 @@ namespace OAA::LegIK
 		return Len(a_end->world.translate - a_target);
 	}
 
+	TiptoeResult Tiptoe(RE::NiAVObject* a_root, float a_drop, float a_maxAngle, float a_floorZ, float a_plantMax, float a_minPitch)
+	{
+		TiptoeResult out;
+		if (!a_root || !std::isfinite(a_drop) || a_drop <= 0.0f) {
+			return out;
+		}
+		for (size_t k = 0; k < 2; ++k) {
+			const auto foot = a_root->GetObjectByName(kLegs[k].foot);
+			const auto toe = a_root->GetObjectByName(kLegs[k].toe);
+			if (!foot || !toe || !foot->parent || !toe->parent || !IsAncestor(foot, toe)) {
+				continue;
+			}
+			const auto v = toe->world.translate - foot->world.translate;
+			const float len = Len(v);
+			const RE::NiPoint3 flat{ v.x, v.y, 0.0f };
+			const float hl = Len(flat);
+			if (!Finite(v) || len < 1.0f || hl < 0.3f * len) {
+				continue;  // degenerate, or the foot already points steeply down (pointed toes)
+			}
+			const float pitch0 = std::atan2(v.z, hl);
+			out.pitch0[k] = pitch0 * 57.2958f;
+			out.ball[k] = toe->world.translate.z - a_drop - a_floorZ;
+			if (out.ball[k] > a_plantMax) {
+				continue;  // the animation lifts this foot: it just goes up with the body
+			}
+			float pitch = std::asin(std::clamp((v.z - a_drop) / len, -0.95f, 0.95f));
+			pitch = std::max({ pitch, pitch0 - a_maxAngle, std::min(pitch0, a_minPitch) });
+			if (pitch0 - pitch < 0.002f) {
+				continue;
+			}
+			const auto dir = Norm(flat) * std::cos(pitch) + RE::NiPoint3{ 0.0f, 0.0f, std::sin(pitch) };
+			const auto toeWorld = toe->world.rotate;
+			SetWorldRotation(foot, RotBetween(v, dir) * foot->world.rotate);
+			SetWorldRotation(toe, toeWorld);
+			out.angle = std::max(out.angle, pitch0 - pitch);
+			out.applied[k] = (pitch0 - pitch) * 57.2958f;
+			out.foot[k] = foot;
+			out.footLocal[k] = foot->local.rotate;
+		}
+		return out;
+	}
+
+	float TiptoeCapacity(RE::NiAVObject* a_root, float a_raised, float a_floorZ, float a_plantMax, float a_minPitch, float a_liftMax)
+	{
+		float cap = -1.0f;
+		float lo = std::numeric_limits<float>::max();
+		if (!a_root) {
+			return cap;
+		}
+		for (const auto& leg : kLegs) {
+			const auto foot = a_root->GetObjectByName(leg.foot);
+			const auto toe = a_root->GetObjectByName(leg.toe);
+			if (!foot || !toe || !IsAncestor(foot, toe)) {
+				continue;
+			}
+			const auto v = toe->world.translate - foot->world.translate;
+			const float len = Len(v);
+			if (!Finite(v) || len < 1.0f || toe->world.translate.z - a_raised - a_floorZ > a_plantMax) {
+				continue;
+			}
+			// the ball stays, the ankle swings up around it: rise = len * (sin(pitch0) - sin(min))
+			const float c = std::max(0.0f, v.z - len * std::sin(a_minPitch));
+			lo = std::min(lo, c);
+			cap = std::max(cap, c);
+		}
+		// the foot that can carry more decides; the other one (already pointing down in the
+		// animation) may come off the floor by at most a_liftMax, like a foot taken off the weight
+		return cap < 0.0f ? cap : std::min(cap, lo + a_liftMax);
+	}
+
+	float LegExtendCapacity(RE::NiAVObject* a_root, float a_reach, std::string* a_info)
+	{
+		float cap = -1.0f;
+		if (!a_root) {
+			return 0.0f;
+		}
+		for (const auto& leg : kLegs) {
+			const auto thigh = a_root->GetObjectByName(leg.thigh);
+			const auto calf = a_root->GetObjectByName(leg.calf);
+			const auto foot = a_root->GetObjectByName(leg.foot);
+			if (!thigh || !calf || !foot) {
+				return 0.0f;
+			}
+			const auto H = thigh->world.translate, K = calf->world.translate, A = foot->world.translate;
+			const float L = (Len(K - H) + Len(A - K)) * a_reach;
+			const auto w = H - A;  // hip above the ankle
+			const float flat2 = w.x * w.x + w.y * w.y;
+			if (!Finite(w) || L * L <= flat2) {
+				return 0.0f;
+			}
+			// hips up by e: (w.z + e)^2 + flat^2 = L^2
+			const float e = std::max(0.0f, std::sqrt(L * L - flat2) - w.z);
+			if (a_info) {
+				const auto u = Norm(H - K), l = Norm(A - K);
+				*a_info += std::format(" {}: knee {:.0f} deg, hip-ankle {:.1f} of {:.1f} (rise {:.1f})", &leg == &kLegs[0] ? "L" : "R",
+					std::acos(std::clamp(u.Dot(l), -1.0f, 1.0f)) * 57.2958f, Len(w), L / a_reach, e);
+			}
+			cap = cap < 0.0f ? e : std::min(cap, e);
+		}
+		return std::max(cap, 0.0f);
+	}
+
 	float SwingToward(RE::NiAVObject* a_node, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to, float a_fraction, float a_maxAngle)
 	{
 		if (!Finite(a_from) || !Finite(a_to) || !std::isfinite(a_maxAngle)) {

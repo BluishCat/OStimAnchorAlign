@@ -11,6 +11,12 @@ namespace OAA
 	{
 		const RE::BSFixedString kNpcNode{ "NPC" };
 		const RE::BSFixedString kNpcRootNode{ "NPC Root [Root]" };
+		// tiptoe: ankle -> ball of the foot never steeper than this (a flat standing foot is about
+		// -40 on XPMSE skeletons; -75 = high on the toes)
+		constexpr float kTipMinPitch = -80.0f * 0.0174533f;
+		constexpr float kTipLegReach = 0.998f;  // knees straighten up to this share of the full leg length
+		constexpr float kTipFootLift = 1.5f;    // the foot that can't pitch as far may leave the floor this much (x scale)
+
 		const std::array<RE::BSFixedString, 4> kSupportBones{ RE::BSFixedString{ "NPC L Foot [Lft ]" }, RE::BSFixedString{ "NPC R Foot [Rft ]" },
 			RE::BSFixedString{ "NPC L Calf [LClf]" }, RE::BSFixedString{ "NPC R Calf [RClf]" } };
 		const RE::BSFixedString kThighL{ "NPC L Thigh [LThg]" };
@@ -2072,6 +2078,7 @@ namespace OAA
 			int32_t a, b;
 			float w;
 			RE::NiPoint3 r;
+			bool tiptoe = false;  // mouth to mouth: the shorter standing actor may go up on tiptoe
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
@@ -2111,7 +2118,7 @@ namespace OAA
 				const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
 				return rel - (rel - s.heelWorld) / h;
 			};
-			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)) });
+			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth" });
 			relInfo.emplace_back(c.group, ci);
 			if (c.group >= 0) {
 				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
@@ -2239,7 +2246,8 @@ namespace OAA
 		if (!rels.empty()) {
 			// Vertical rules with leg IK:
 			//  - lifted actors move freely;
-			//  - a standing actor may go DOWN (knees bend, feet planted), never up;
+			//  - a standing actor may go DOWN (knees bend, feet planted), never up, except on tiptoe
+			//    for a kiss (fTiptoeMax, the shorter one takes fTiptoeShare of the gap);
 			//  - a kneeling actor may go UP (thighs swing up, knees planted) up to kneelRiseMax, never down;
 			//  - a grounded actor tied to a lifted one keeps its height (the lifted one takes it all).
 			// Where both a standing and a kneeling actor could move, fKneelRiseShare decides who does more.
@@ -2274,35 +2282,92 @@ namespace OAA
 					mobZ[i] = (1.0f - cfg.kneelRiseShare) * mobBase[i];
 				}
 			}
-			for (size_t pass = 0; pass <= 2 * n; ++pass) {
-				solve();
-				if (!cfg.LegIKOn()) {
-					break;
+			const auto zFix0 = zFix;
+			std::vector<float> tipMax(n, 0.0f);  // how far a standing actor may go up (tiptoe)
+			auto passes = [&]() {
+				for (size_t pass = 0; pass <= 2 * n; ++pass) {
+					solve();
+					if (!cfg.LegIKOn()) {
+						break;
+					}
+					bool changed = false;
+					for (size_t i = 0; i < n; ++i) {
+						const auto& a = a_state.actors[i];
+						if (!a.grounded || !std::isnan(zFix[i])) {
+							continue;
+						}
+						const float z = solved[i].z;
+						float fix = std::numeric_limits<float>::quiet_NaN();
+						if (isKneeler(i)) {
+							if (z < a.lift - 0.01f) {
+								fix = a.lift;
+							} else if (z > a.lift + a.kneelRiseMax) {
+								fix = a.lift + a.kneelRiseMax;
+							}
+						} else if (z > tipMax[i] + 0.01f) {
+							fix = tipMax[i];
+						}
+						if (!std::isnan(fix)) {
+							zFix[i] = fix;
+							changed = true;
+						}
+					}
+					if (!changed) {
+						break;
+					}
 				}
-				bool changed = false;
-				for (size_t i = 0; i < n; ++i) {
+			};
+			passes();
+			// tiptoe: a kiss between two standing actors where the taller one bends down and the
+			// shorter one was held at the floor: solve again with the shorter one allowed up a bit,
+			// splitting the gap by fTiptoeShare
+			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
+				auto standing = [&](size_t i) {
 					const auto& a = a_state.actors[i];
-					if (!a.grounded || !std::isnan(zFix[i])) {
+					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]);
+				};
+				bool any = false;
+				for (const auto& r : rels) {
+					if (!r.tiptoe) {
 						continue;
 					}
-					const float z = solved[i].z;
-					float fix = std::numeric_limits<float>::quiet_NaN();
-					if (isKneeler(i)) {
-						if (z < a.lift - 0.01f) {
-							fix = a.lift;
-						} else if (z > a.lift + a.kneelRiseMax) {
-							fix = a.lift + a.kneelRiseMax;
-						}
-					} else if (z > 0.01f) {
-						fix = 0.0f;
+					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
+					if (!standing(ia) || !standing(ib)) {
+						continue;
 					}
-					if (!std::isnan(fix)) {
-						zFix[i] = fix;
-						changed = true;
+					// the shorter one is the one held at the floor while the other goes down
+					size_t s = ia, t = ib;
+					if (solved[ib].z > solved[ia].z) {
+						std::swap(s, t);
 					}
+					if (solved[s].z < -0.01f || solved[t].z > -0.5f || a_state.actors[s].shoeHeel > 0.5f) {
+						continue;
+					}
+					// no higher than the feet can carry (ankle -> ball at most kTipMinPitch steep)
+					const auto& as = a_state.actors[s];
+					// straightened knees first, then the ankles
+					const float footCap = LegIK::TiptoeCapacity(as.root, as.prevWorld.z, as.base.z, 4.0f * as.height, kTipMinPitch, kTipFootLift * as.height);
+					if (footCap < 0.0f) {
+						continue;  // no foot on the floor
+					}
+					std::string legInfo;
+					const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr);
+					const float cap = footCap + legCap;
+					if (cfg.verbose && std::fabs(cap - a_state.actors[s].tiptoeCapLogged) > 0.5f) {
+						a_state.actors[s].tiptoeCapLogged = cap;
+						logger::info("thread {} actor {:08X}: tiptoe can rise {:.1f} = knees {:.1f} + ankles {:.1f};{}", a_state.threadID, as.formID, cap, legCap, footCap, legInfo);
+					}
+					if (cap <= 0.3f) {
+						continue;
+					}
+					tipMax[s] = std::min(cfg.tiptoeMax * as.height, cap);
+					mobZ[s] = cfg.tiptoeShare * mobBase[s];
+					mobZ[t] = (1.0f - cfg.tiptoeShare) * mobBase[t];
+					any = true;
 				}
-				if (!changed) {
-					break;
+				if (any) {
+					zFix = zFix0;
+					passes();
 				}
 			}
 			if (cfg.LegIKOn()) {
@@ -2539,6 +2604,56 @@ namespace OAA
 			} else {
 				ClearIK(a.formID);
 			}
+
+			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one) pitches
+			// its feet so the balls of the feet go back onto the floor and the heels come up
+			a.tiptoe = 0.0f;
+			if (on && cfg.LegIKOn() && cfg.tiptoeMax > 0.0f && standing && a.grounded && !a.vrPlayer && !a.creature && !standIK &&
+				a.currentWorld.z > 0.3f) {
+				bool still = a.tipWritten;
+				for (size_t k = 0; k < 2 && still; ++k) {
+					if (a.tipFoot[k]) {
+						const auto& m = a.tipFoot[k]->local.rotate;
+						for (int r = 0; r < 3 && still; ++r) {
+							for (int c = 0; c < 3; ++c) {
+								if (std::fabs(m.entry[r][c] - a.tipLocal[k].entry[r][c]) > 1e-5f) {
+									still = false;
+									break;
+								}
+							}
+						}
+					}
+				}
+				a.tiptoe = a.currentWorld.z;
+				if (!still) {
+					// the knees straighten for what the ankles can't carry: the ankles end up
+					// footPart above where the animation put them, then the feet pitch by footPart
+					const float rise = a.currentWorld.z;
+					const float footCap = std::max(0.0f, LegIK::TiptoeCapacity(a.root, rise, a.base.z, 4.0f * a.height, kTipMinPitch, kTipFootLift * a.height));
+					const float footPart = std::min(rise, footCap);
+					const float legPart = rise - footPart;
+					float legErr = 0.0f;
+					if (legPart > 0.05f) {
+						const auto r = LegIK::Apply(a.root, toLocal(RE::NiPoint3{ 0.0f, 0.0f, legPart }), LegIK::Mode::kStand);
+						legErr = r.footError;
+					}
+					// ball of the foot on the floor = within 4 units (x scale) of the base
+					const auto t = LegIK::Tiptoe(a.root, footPart, 50.0f * 0.0174533f, a.base.z, 4.0f * a.height, kTipMinPitch);
+					a.tipWritten = t.angle > 0.0f;
+					for (size_t k = 0; k < 2; ++k) {
+						a.tipFoot[k].reset(t.foot[k]);
+						a.tipLocal[k] = t.footLocal[k];
+					}
+					if (cfg.verbose && std::fabs(a.currentWorld.z - a.tiptoeLogged) > 1.0f) {
+						a.tiptoeLogged = a.currentWorld.z;
+						logger::info("thread {} actor {:08X}: on tiptoe {:.1f} = knees {:.1f} (foot error {:.2f}) + ankles {:.1f}, feet pitched L {:.0f} / R {:.0f} deg (animated ankle->ball {:.0f} / {:.0f} deg, ball above floor {:.1f} / {:.1f})",
+							a_state.threadID, a.formID, rise, legPart, legErr, footPart, t.applied[0], t.applied[1], t.pitch0[0], t.pitch0[1], t.ball[0], t.ball[1]);
+					}
+				}
+			} else {
+				a.tipWritten = false;
+				a.tiptoeLogged = 0.0f;
+			}
 		}
 
 		// neck before arms: hands that touch the partner's head then follow the turned head
@@ -2560,6 +2675,9 @@ namespace OAA
 					s += std::format(" [{}] scene scale={:.3f}", i, a.sceneScale);
 				}
 				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.seated ? " seated" : a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
+				if (a.tiptoe > 0.05f) {
+					s += std::format(" tiptoe {:.1f}", a.tiptoe);
+				}
 				if (a.footRaise > 0.05f) {
 					s += std::format(" feet raised onto the floor {:.1f}", a.footRaise);
 				}

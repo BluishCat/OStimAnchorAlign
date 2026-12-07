@@ -39,6 +39,8 @@ namespace OAA
 		float maxLegDrop = 25.0f;
 		bool keepFeetOnFloor = true;  // feet of a standing actor below the floor (e.g. lowered with OStim's alignment) are planted on it
 		bool kneelLift = true;
+		float tiptoeMax = 8.0f;     // kiss: the shorter standing actor may go up this far on tiptoe (x height, 0 = off)
+		float tiptoeShare = 0.35f;  // ... taking this share of the height gap (the taller one bends the rest)
 		float kneelRiseShare = 0.75f;
 		float kneelHeight = 12.0f;
 		float kneelMinHipHeight = 18.0f;
