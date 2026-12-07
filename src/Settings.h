@@ -53,6 +53,7 @@ namespace OAA
 		float elbowSwivel = 60.0f;
 		float wristTwist = 0.0f;   // share of the animated wrist twist the hand keeps
 		float handRelease = 1.3f;  // a touching hand lets go when it's this many x fReach away
+		bool followManualMove = true;  // touching hands stay on when actors are moved by hand (alignment menu)
 		bool skipUnboundSkin = true;
 		float spineLean = 0.5f;
 		float maxSpineLean = 25.0f;

@@ -39,6 +39,9 @@ namespace OAA
 
 		// OStim: height each actor was animated for (scene .json "scale"); empty = all 1.0
 		std::vector<float> sceneScales;
+		// OStim: where each actor stands relative to the scene center before the user's alignment
+		// (scene .json "offset": x, y, z, r degrees); empty = unknown (SexLab, file not found)
+		std::vector<std::array<float, 4>> sceneLayout;
 	};
 
 	class Aligner
@@ -189,6 +192,12 @@ namespace OAA
 			float footRaiseLogged = 0.0f;
 			float footRaiseTarget = 0.0f;
 			float lowered = 0.0f;        // how far below the highest grounded partner the framework placed the actor
+			// [ArmIK] bFollowManualMove: how far the user moved the actor away from where the scene
+			// puts it (OStim's alignment menu, SexLab's position adjust), world
+			std::array<float, 4> layout{};  // scene .json offset (x, y, z, r degrees)
+			RE::NiPoint3 layoutBase{};      // no known layout: base at the start of the stage
+			RE::NiPoint3 manual{};
+			RE::NiPoint3 manualLogged{};
 			std::array<ArmState, 2> arms;
 			SpineState spine;
 			NeckState neck;
@@ -241,6 +250,7 @@ namespace OAA
 			uint64_t stageEpoch = 0;
 			uint64_t stageRevision = 0;
 			std::string stageWait;  // last logged reason for waiting
+			bool layoutKnown = false;  // OStim scene layout read: manual moves measured against it
 		};
 
 		Aligner() = default;
@@ -255,6 +265,7 @@ namespace OAA
 		void Restore(ActorState& a_actor);
 		void ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise);
 		void UpdateArms(ThreadState& a_state, float a_delta);
+		void UpdateManualMoves(ThreadState& a_state);
 		static void ReleaseArm(ArmState& a_arm);
 		static void ReleaseSpine(SpineState& a_spine);
 		void UpdateNecks(ThreadState& a_state, float a_delta);

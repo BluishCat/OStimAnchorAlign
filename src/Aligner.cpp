@@ -406,6 +406,10 @@ namespace OAA
 			for (size_t i = 0; i < state.actors.size(); ++i) {
 				state.actors[i].sceneScale = useScale && i < a_snapshot.sceneScales.size() ? a_snapshot.sceneScales[i] : 1.0f;
 			}
+			state.layoutKnown = !a_snapshot.sceneLayout.empty();
+			for (size_t i = 0; i < state.actors.size(); ++i) {
+				state.actors[i].layout = i < a_snapshot.sceneLayout.size() ? a_snapshot.sceneLayout[i] : std::array<float, 4>{};
+			}
 			if (useScale && settings.verbose) {
 				std::string list;
 				for (const auto s : a_snapshot.sceneScales) {
@@ -1074,6 +1078,68 @@ namespace OAA
 		}
 	}
 
+	// How far the user moved each actor away from where the scene puts it. OStim places actor i at
+	// center + R(center.r) * (scene offset + alignment offset) (Thread::alignActor), so base minus
+	// the rotated scene offset leaves center + the rotated alignment: equal for all actors unless
+	// someone was moved by hand, and the alignment is kept when OStim re-applies it on a later visit
+	// of the stage. Without a known layout (SexLab), the bases at the start of the stage are the
+	// reference, so only moves made during the stage count.
+	void Aligner::UpdateManualMoves(ThreadState& a_state)
+	{
+		const auto& cfg = a_state.settings;
+		const size_t n = a_state.actors.size();
+		float cr = 0.0f;
+		bool haveCenter = false;
+		if (a_state.layoutKnown && n > 0) {
+			if (const auto ref = a_state.actors[0].handle.get()) {
+				// actor 0's heading = center.r + its scene r (+ its alignment rotation, rarely used)
+				cr = ref->GetAngleZ() - a_state.actors[0].layout[3] * 0.0174533f;
+				haveCenter = std::isfinite(cr);
+			}
+		}
+		const float c = std::cos(cr), s = std::sin(cr);
+		for (size_t i = 0; i < n; ++i) {
+			auto& a = a_state.actors[i];
+			if (!cfg.followManualMove || !a.root) {
+				a.manual = {};
+				continue;
+			}
+			if (a_state.layoutKnown) {
+				if (!haveCenter) {
+					a.manual = {};
+					continue;
+				}
+				const float x = a.layout[0], y = a.layout[1];
+				a.manual = a.base - RE::NiPoint3{ c * x + s * y, -s * x + c * y, a.layout[2] };
+			} else {
+				if (a_state.timer < cfg.settleSeconds) {
+					a.layoutBase = a.base;
+				}
+				a.manual = a.base - a.layoutBase;
+			}
+			if (!LegIK::Finite(a.manual)) {
+				a.manual = {};
+			}
+		}
+		if (!cfg.followManualMove || n < 2) {
+			return;
+		}
+		// log a change of the relative placement (the common part is the scene center)
+		RE::NiPoint3 mean{};
+		for (const auto& a : a_state.actors) {
+			mean += a.manual;
+		}
+		mean = mean / static_cast<float>(n);
+		for (auto& a : a_state.actors) {
+			const auto rel = a.manual - mean;
+			if ((rel - a.manualLogged).Length() > 3.0f) {
+				a.manualLogged = rel;
+				logger::info("thread {} actor {:08X}: placed {} away from the scene's layout ({}); touching hands follow up to fMaxShift", a_state.threadID,
+					a.formID, Fmt(rel), a_state.layoutKnown ? "scene offsets" : "position at stage start");
+			}
+		}
+	}
+
 	void Aligner::UpdateArms(ThreadState& a_state, float a_delta)
 	{
 		static const std::array<std::array<RE::BSFixedString, 3>, 2> kArms{ std::array<RE::BSFixedString, 3>{ "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" },
@@ -1195,9 +1261,16 @@ namespace OAA
 						}
 						auto& Bt = a_state.actors[hr.b];
 						const auto& targets = HandTargets(Bt, hr.target);
+						// moved apart/together by hand (alignment menu): the hand moved with its owner,
+						// so measure and aim as if the actors still stood where the scene puts them;
+						// beyond what the arm can make up, let go as before
+						auto moved = A.manual - Bt.manual;
+						if (moved.Length() > cfg.maxHandShift * A.height) {
+							moved = {};
+						}
 						for (const auto& bone : targets) {
 							const auto tp = bone->world.translate;
-							const auto gap = handRef - ref(Bt, tp);
+							const auto gap = handRef - ref(Bt, tp) - moved;
 							const float d = gap.Length();
 							if (d < best) {
 								best = d;
@@ -2470,6 +2543,7 @@ namespace OAA
 
 		// neck before arms: hands that touch the partner's head then follow the turned head
 		UpdateNecks(a_state, a_delta);
+		UpdateManualMoves(a_state);
 		UpdateArms(a_state, a_delta);
 
 		if (cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {

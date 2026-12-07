@@ -54,6 +54,9 @@ action metadata:
   Arms whose worn meshes can't follow a bent arm (the vanilla male body, vanilla hands, many vanilla
   outfits) are left as animated (`bSkipUnfollowableMeshes`); with PPA (Penetration Physics) installed,
   handjob hands aim at the shaft like without it, and PPA bends the shaft into the gripping hand.
+  Since 0.12.0, moving an actor with OStim's alignment menu (or SexLab's position adjust) no longer
+  makes touching hands let go: they follow the partner as far as `fMaxShift` allows, also when OStim
+  re-applies a saved alignment on a later visit of the stage (`bFollowManualMove`).
 - **Neck IK** (`[NeckIK]`, since 0.10.0): when the body offset can't line up a mouth with its target
   (a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches it
   (Neck a part, Head the rest, at most `fMaxAngle`, default 30 degrees). A kiss is shared, the taller
@@ -124,6 +127,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.12.0**: touching hands follow the partner when you move an actor with OStim's alignment menu (Y) or SexLab's position adjust, instead of letting go (`[ArmIK] bFollowManualMove`, menu: "Hands follow manual alignment"). OStim: the move is measured against the scene's own actor offsets, so saved alignments re-applied on a later visit count too; SexLab: moves made during the stage. Beyond `fMaxShift` the hand lets go as before.
 - **0.11.2**: Skyrim VR: leg IK is off by default (`[VR] bLegIK = 0`), because the knee bend doesn't show during live play yet and the feet sank into the floor. When the VR player is lifted, the grounded partner may now go down (with VR leg IK on). All runtimes: OAA's stage clock and sampling stop while the game is paused by a menu, so a scene started from a pausing menu is no longer measured in the previous animation's pose (standing actors classed as lying/kneeling). Reported and tested by Unitek1.
 - **0.11.1**: Skyrim VR fixes (reported and tested by Unitek1 with VRIK). The player is never moved in VR and is measured from the skeleton's `NPC Root` instead of the 3D root, which follows the headset; before, a standing player could be classed as kneeling or lying and the partner barely lowered. Leg IK now shows in VR: the legs are bent again in Main::Draw, right before drawing (new `[VR]` section, `bLegIK`, `iLegIKReapply`); without that hook leg IK stays off in VR. SE/AE unchanged.
 - **0.11.0**: NSFW Scene Tilt support: when NST (4.0+) tilts a scene onto a slope, the alignment is solved inside NST's tilted stage and handed to NST through its Stage API instead of both mods writing the same skeleton node (`[NST] bEnabled`). Floor probes are skipped on a tilted stage. Without NST nothing changes. Tested on AE 1.6.1170 with NST 4.0.1 (OStim standing kiss on 6.5° and 25.7° slopes, SexLab P+ 2.18.1 Billyy kissing on 25.7°). Thanks to cashboxs for the Stage API.

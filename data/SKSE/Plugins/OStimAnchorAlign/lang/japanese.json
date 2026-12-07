@@ -53,6 +53,8 @@
     "Arm IK": "腕のIK",
     "Make touching hands reach": "触る手を相手に届かせる",
     "Max hand shift": "手の移動の上限",
+    "Hands follow manual alignment": "手動で位置調整しても手を離さない",
+    "When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.": "OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。",
     "Max wrist bend (deg)": "手首の曲がりの上限（度）",
     "Elbow swivel (deg)": "肘の回転（度）",
     "Upper-body lean": "上半身の傾き",

@@ -54,6 +54,8 @@
     "Make touching hands reach": "Make touching hands reach",
     "Touch distance": "Touch distance",
     "Max hand shift": "Max hand shift",
+    "Hands follow manual alignment": "Hands follow manual alignment",
+    "When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.": "When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
     "Max wrist bend (deg)": "Max wrist bend (deg)",
     "Elbow swivel (deg)": "Elbow swivel (deg)",
     "Upper-body lean": "Upper-body lean",

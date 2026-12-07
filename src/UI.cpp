@@ -383,6 +383,9 @@ namespace OAA::UI
 			BeginDisabled(!g_cfg.armIK);
 			Slider("Touch distance", "触っているとみなす距離", "reach", &g_cfg.handReach, 1.0f, 50.0f, "%.0f");
 			Slider("Max hand shift", "手の移動の上限", "maxshift", &g_cfg.maxHandShift, 0.0f, 80.0f, "%.0f");
+			Check("Hands follow manual alignment", "手動で位置調整しても手を離さない", "followmove", &g_cfg.followManualMove);
+			Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
+				"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。");
 			Slider("Max wrist bend (deg)", "手首の曲がりの上限（度）", "wrist", &g_cfg.maxWristAngle, 0.0f, 180.0f, "%.0f");
 			Slider("Elbow swivel (deg)", "肘の回転（度）", "swivel", &g_cfg.elbowSwivel, 0.0f, 120.0f, "%.0f");
 			Slider("Upper-body lean", "上半身の傾き", "lean", &g_cfg.spineLean, 0.0f, 1.0f);

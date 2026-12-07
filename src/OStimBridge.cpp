@@ -56,6 +56,7 @@ namespace OAA::Bridge
 				if (auto id = node->getNodeID()) {
 					snap.nodeID = id;
 					snap.sceneScales = SceneScales::Get(snap.nodeID);
+					snap.sceneLayout = SceneScales::GetLayout(snap.nodeID);
 				}
 				const uint32_t actionCount = node->getActionCount();
 				for (uint32_t i = 0; i < actionCount; ++i) {

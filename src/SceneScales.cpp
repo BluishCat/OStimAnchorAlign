@@ -21,7 +21,12 @@ namespace OAA::SceneScales
 		bool g_started = false;
 		bool g_indexed = false;
 		std::unordered_map<std::string, fs::path> g_files;               // scene id -> file
-		std::unordered_map<std::string, std::vector<float>> g_scales;  // scene id -> scales (cache)
+		struct SceneInfo
+		{
+			std::vector<float> scales;                 // empty = all 1.0
+			std::vector<std::array<float, 4>> offsets;  // per actor x, y, z, r; empty = file not found
+		};
+		std::unordered_map<std::string, SceneInfo> g_scenes;  // scene id -> parsed (cache)
 
 		std::string Lower(std::string a_s)
 		{
@@ -53,27 +58,44 @@ namespace OAA::SceneScales
 			g_ready.notify_all();
 		}
 
-		std::vector<float> Parse(const fs::path& a_file, const std::string& a_id)
+		float Num(const nlohmann::json& a_obj, const char* a_key)
 		{
-			std::vector<float> out;
+			if (const auto it = a_obj.find(a_key); it != a_obj.end() && it->is_number()) {
+				const float v = it->get<float>();
+				return std::isfinite(v) && std::fabs(v) < 10000.0f ? v : 0.0f;
+			}
+			return 0.0f;
+		}
+
+		SceneInfo Parse(const fs::path& a_file, const std::string& a_id)
+		{
+			SceneInfo info;
+			auto& out = info.scales;
 			try {
 				std::ifstream in(a_file, std::ios::binary);
 				const auto j = nlohmann::json::parse(in, nullptr, false, true);
 				if (j.is_discarded() || !j.is_object()) {
-					return out;
+					return info;
 				}
 				const auto actors = j.find("actors");
 				if (actors == j.end() || !actors->is_array()) {
-					return out;
+					return info;
 				}
 				bool any = false;
 				for (const auto& a : *actors) {
 					float s = 1.0f;
+					std::array<float, 4> off{};
 					if (a.is_object()) {
 						if (const auto it = a.find("scale"); it != a.end() && it->is_number()) {
 							s = it->get<float>();
 						}
+						// where OStim places this actor relative to the scene center (before the
+						// user's alignment): Thread::alignActor adds the alignment offset on top
+						if (const auto it = a.find("offset"); it != a.end() && it->is_object()) {
+							off = { Num(*it, "x"), Num(*it, "y"), Num(*it, "z"), Num(*it, "r") };
+						}
 					}
+					info.offsets.push_back(off);
 					if (!std::isfinite(s) || s < 0.2f || s > 5.0f) {
 						s = 1.0f;  // nonsense values: ignore
 					}
@@ -85,9 +107,36 @@ namespace OAA::SceneScales
 				}
 			} catch (const std::exception& e) {
 				logger::warn("scene '{}': can't read its scale ({})", a_id, e.what());
-				out.clear();
+				info = {};
 			}
-			return out;
+			return info;
+		}
+
+		SceneInfo Lookup(const std::string& a_sceneID)
+		{
+			if (a_sceneID.empty()) {
+				return {};
+			}
+			const auto id = Lower(a_sceneID);
+			fs::path file;
+			{
+				std::unique_lock l(g_lock);
+				if (!g_started) {
+					return {};
+				}
+				// the index takes a moment at startup; a scene can't start before it in practice
+				g_ready.wait_for(l, std::chrono::seconds(5), [] { return g_indexed; });
+				if (const auto it = g_scenes.find(id); it != g_scenes.end()) {
+					return it->second;
+				}
+				if (const auto it = g_files.find(id); it != g_files.end()) {
+					file = it->second;
+				}
+			}
+			auto info = file.empty() ? SceneInfo{} : Parse(file, id);
+			std::scoped_lock l(g_lock);
+			g_scenes[id] = info;
+			return info;
 		}
 	}
 
@@ -105,28 +154,11 @@ namespace OAA::SceneScales
 
 	std::vector<float> Get(const std::string& a_sceneID)
 	{
-		if (a_sceneID.empty()) {
-			return {};
-		}
-		const auto id = Lower(a_sceneID);
-		fs::path file;
-		{
-			std::unique_lock l(g_lock);
-			if (!g_started) {
-				return {};
-			}
-			// the index takes a moment at startup; a scene can't start before it in practice
-			g_ready.wait_for(l, std::chrono::seconds(5), [] { return g_indexed; });
-			if (const auto it = g_scales.find(id); it != g_scales.end()) {
-				return it->second;
-			}
-			if (const auto it = g_files.find(id); it != g_files.end()) {
-				file = it->second;
-			}
-		}
-		auto scales = file.empty() ? std::vector<float>{} : Parse(file, id);
-		std::scoped_lock l(g_lock);
-		g_scales[id] = scales;
-		return scales;
+		return Lookup(a_sceneID).scales;
+	}
+
+	std::vector<std::array<float, 4>> GetLayout(const std::string& a_sceneID)
+	{
+		return Lookup(a_sceneID).offsets;
 	}
 }
