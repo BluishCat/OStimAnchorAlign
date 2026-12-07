@@ -281,6 +281,9 @@ namespace OAA
 		std::atomic<size_t> _ikCount{ 0 };
 		std::atomic<uint32_t> _animCalls{ 0 };
 		std::atomic<uint32_t> _drawCalls{ 0 }, _drawKept{ 0 }, _drawRebent{ 0 }, _drawOffMain{ 0 };
+		std::atomic<float> _drawStaleMax{ 0.0f };  // how far the foot moved when the draw hook refreshed stale world transforms
+		bool _gamePaused = false;                  // UI::GameIsPaused() this frame (stage clock stopped)
+		uint32_t _pausedFrames = 0;
 		std::atomic<int> _vrReapply{ 0 };  // [VR] iLegIKReapply in effect (read by the draw hook)
 		std::atomic<bool> _paused{ false };
 		bool _ikLogged = false;

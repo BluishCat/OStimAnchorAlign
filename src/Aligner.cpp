@@ -1047,6 +1047,24 @@ namespace OAA
 			if (!root) {
 				continue;
 			}
+			// the pose was rewritten after Main::Update, but only the local transforms: world
+			// transforms still hold last solve's bent leg until the renderer's own update. Solving on
+			// those planted the foot target one body offset too low (feet in the floor, leg straightened
+			// toward it), so refresh the NPC subtree from the new locals first.
+			static const RE::BSFixedString kNpcNode{ "NPC" };
+			static const RE::BSFixedString kLFoot{ "NPC L Foot [Lft ]" };  // e.calf is the left calf
+			if (const auto npc = root->GetObjectByName(kNpcNode); npc && npc->parent) {
+				const auto foot = e.calf->GetObjectByName(kLFoot);
+				const auto before = foot ? foot->world.translate : RE::NiPoint3{};
+				RE::NiUpdateData ud{};
+				npc->Update(ud);
+				if (foot) {
+					const float moved = (foot->world.translate - before).Length();
+					float prev = _drawStaleMax.load(std::memory_order_relaxed);
+					while (moved > prev && !_drawStaleMax.compare_exchange_weak(prev, moved, std::memory_order_relaxed)) {
+					}
+				}
+			}
 			const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand);
 			if (r.applied) {
 				e.calf.reset(r.calf);
@@ -1440,17 +1458,27 @@ namespace OAA
 		}
 		_pendingRestore.clear();
 
+		{
+			const auto ui = RE::UI::GetSingleton();
+			_gamePaused = ui && ui->GameIsPaused();
+			if (_gamePaused && !_threads.empty()) {
+				++_pausedFrames;
+			}
+		}
+
 		if (const auto now = std::chrono::steady_clock::now(); now - lastBeat >= 5s) {
 			if (const auto rejected = LegIK::TakeRejected(); rejected > 0) {
 				logger::warn("{} non-finite bone edits were refused in the last {:.1f}s (animation pose kept)", rejected,
 					std::chrono::duration<float>(now - lastBeat).count());
 			}
 			if (!_threads.empty()) {
-				logger::info("heartbeat: {} frames in the last {:.1f}s, {} active thread(s), {} UpdateAnimation calls", frames,
-					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0));
+				logger::info("heartbeat: {} frames in the last {:.1f}s, {} active thread(s), {} UpdateAnimation calls{}", frames,
+					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0),
+					_pausedFrames ? std::format(", game paused for {} frames (stage clock stopped)", _pausedFrames) : ""s);
+				_pausedFrames = 0;
 				if (REL::Module::IsVR()) {
-					logger::info("VR draw: {} calls, leg bend still there {} / bent again {} (reapply {})", _drawCalls.exchange(0), _drawKept.exchange(0),
-						_drawRebent.exchange(0), _vrReapply.load());
+					logger::info("VR draw: {} calls, leg bend still there {} / bent again {} (reapply {}); stale foot before re-bend: max {:.1f} units", _drawCalls.exchange(0), _drawKept.exchange(0),
+						_drawRebent.exchange(0), _vrReapply.load(), _drawStaleMax.exchange(0.0f));
 				}
 			}
 			frames = 0;
@@ -2153,9 +2181,11 @@ namespace OAA
 			}
 			for (auto& r : rels) {
 				const bool ga = a_state.actors[r.a].grounded, gb = a_state.actors[r.b].grounded;
-				if (cfg.LegIKOn() && ga && !gb) {
+				// the lifted one takes it all, unless it can't move (VR player): then the grounded
+				// partner may still go down (knees bend; going up is clamped below)
+				if (cfg.LegIKOn() && ga && !gb && !a_state.actors[r.b].vrPlayer) {
 					zFix[r.a] = rest(r.a);
-				} else if (cfg.LegIKOn() && gb && !ga) {
+				} else if (cfg.LegIKOn() && gb && !ga && !a_state.actors[r.a].vrPlayer) {
 					zFix[r.b] = rest(r.b);
 				}
 			}
@@ -2224,9 +2254,14 @@ namespace OAA
 		}
 
 		// --- 4. choose the target (realtime or stage average) ---
-		a_state.timer += a_delta;
+		// the stage clock stops while the game is paused (menus): the animation doesn't advance
+		// then, so samples would measure the previous animation's pose (e.g. a scene picked from a
+		// pausing menu: standing actors measured in the old missionary pose as lying/kneeling)
+		if (!_gamePaused) {
+			a_state.timer += a_delta;
+		}
 		++a_state.probeFrame;
-		const bool sampling = cfg.mode == Mode::kStage && a_state.timer >= cfg.settleSeconds &&
+		const bool sampling = cfg.mode == Mode::kStage && !_gamePaused && a_state.timer >= cfg.settleSeconds &&
 		                      a_state.timer < cfg.settleSeconds + cfg.sampleSeconds;
 		if (sampling) {
 			bool finite = true;

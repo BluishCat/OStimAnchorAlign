@@ -87,7 +87,7 @@ namespace OAA
 		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage
 		// Skyrim VR: the leg bend made in Main::Update is re-posed before drawing, so in VR the legs
 		// are bent again in Main::Draw; without that hook leg IK stays off there (feet would sink)
-		bool vrLegIK = true;
+		bool vrLegIK = false;  // off: VR renders the leg pose before OAA can bend it again (feet would sink)
 		int vrLegIKReapply = 1;  // 1 = bend again in Main::Draw after the VR wand node update, 0 = off (leg IK off in VR)
 		bool LegIKOn() const { return legIK && (!REL::Module::IsVR() || (vrLegIK && vrLegIKReapply == 1 && VRDrawHooked())); }
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
