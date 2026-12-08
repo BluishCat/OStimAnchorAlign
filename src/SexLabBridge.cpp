@@ -359,6 +359,8 @@ namespace OAA::SexLab
 			snap.actors = a_q->actors;
 			snap.nodeID = std::format("{} / {}", a_q->sceneInfo.name.empty() ? a_q->scene : a_q->sceneInfo.name, a_q->stage);
 			snap.tags = a_q->stageInfo.tags.empty() ? a_q->sceneInfo.tags : a_q->stageInfo.tags;
+			snap.sceneTags = a_q->sceneInfo.tags;
+			snap.sceneTags.insert(snap.sceneTags.end(), a_q->stageInfo.tags.begin(), a_q->stageInfo.tags.end());
 			for (size_t i = 0; i < snap.actors.size(); ++i) {
 				snap.genders.push_back(i < a_q->sceneInfo.sexes.size() ? GenderFromSex(a_q->sceneInfo.sexes[i]) : -1);
 			}
@@ -618,6 +620,7 @@ namespace OAA::SexLab
 			if (const auto tags = Var(anim.get(), "Tags"); tags && tags->IsArray()) {
 				a_out.tags = Strings(*tags, true);
 			}
+			a_out.sceneTags = a_out.tags;
 			// sslBaseAnimation "Positions" = gender of each position
 			if (const auto g = Var(anim.get(), "Positions"); g && g->IsArray()) {
 				if (const auto arr = g->GetArray()) {

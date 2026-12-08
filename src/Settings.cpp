@@ -111,6 +111,31 @@ namespace OAA
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
 		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
 		s.contactDistance = std::clamp(ReadFloat(L"SexLab", L"fContactDistance", s.contactDistance), 1.0f, 200.0f);
+		{
+			// missing key = default list; an empty value = no tags
+			wchar_t buf[512]{};
+			::GetPrivateProfileStringW(L"SexLab", L"sSkipHeightTags", L"petite", buf, static_cast<DWORD>(std::size(buf)), kIniPath);
+			std::wstring raw = buf;
+			if (auto p = raw.find_first_of(L";#"); p != std::wstring::npos) {
+				raw.resize(p);
+			}
+			s.skipHeightTags.clear();
+			std::string tag;
+			const auto flush = [&]() {
+				if (!tag.empty()) {
+					s.skipHeightTags.push_back(tag);
+					tag.clear();
+				}
+			};
+			for (const wchar_t c : raw) {
+				if (c == L',' || iswspace(c)) {
+					flush();
+				} else if (c < 0x80) {
+					tag.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));  // SexLab tags are ASCII
+				}
+			}
+			flush();
+		}
 		s.ppaFollow = ReadInt(L"PPA", L"bFollowTargets", 1) != 0;
 		s.ppaPenisBase = ReadInt(L"PPA", L"bPenisBase", 1) != 0;
 		s.furniture = ReadInt(L"Furniture", L"bEnabled", 1) != 0;

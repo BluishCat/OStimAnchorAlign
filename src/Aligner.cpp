@@ -423,6 +423,27 @@ namespace OAA
 				}
 				logger::info("thread {} '{}': scene scales{} used as reference heights", a_snapshot.threadID, a_snapshot.nodeID, list);
 			}
+
+			// SexLab animations made for a height difference (Petite packs) carry no heights, only a tag:
+			// keep the actors' own heights as the reference, so the height difference is not corrected
+			std::string skip;
+			if (settings.sexlab) {
+				for (const auto& want : settings.skipHeightTags) {
+					if (std::ranges::find(a_snapshot.sceneTags, want) != a_snapshot.sceneTags.end()) {
+						skip = want;
+						break;
+					}
+				}
+			}
+			if (skip != state.heightSkipTag) {
+				if (!skip.empty()) {
+					logger::info("thread {} '{}': tag '{}' ([SexLab] sSkipHeightTags) - animated for these heights, no height alignment", a_snapshot.threadID,
+						a_snapshot.nodeID, skip);
+				} else {
+					logger::info("thread {} '{}': no skip tag, height alignment on", a_snapshot.threadID, a_snapshot.nodeID);
+				}
+				state.heightSkipTag = skip;
+			}
 		}
 
 		auto actions = a_snapshot.actions;
@@ -1766,6 +1787,9 @@ namespace OAA
 				a.height = 1.0f;
 			}
 			a.measuredHeight = a.height;
+			if (!a_state.heightSkipTag.empty()) {
+				a.sceneScale = a.height;  // reference height = own height: the animation already fits (overridden for creatures below)
+			}
 			if (fresh) {
 				a.creature = IsCreature(actor.get(), _anchors, a.race);
 				if (a.creature) {

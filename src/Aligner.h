@@ -32,6 +32,8 @@ namespace OAA
 		// (aVaginal / pVaginal ...); expanded via anchors.json "sexlabPositionTags" first, the
 		// stage / scene tags above are the fallback
 		std::vector<std::vector<std::string>> positionTags;
+		// SexLab: every tag of the scene and its stage (lower case), matched against [SexLab] sSkipHeightTags
+		std::vector<std::string> sceneTags;
 
 		// OStim furniture: type id, then its super types (lower case); empty = no furniture
 		std::vector<std::string> furnitureTypes;
@@ -245,6 +247,7 @@ namespace OAA
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
 			std::string picked;  // candidate rules in use (SexLab tags), for the log
+			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment
 			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
 			std::vector<std::string> furnitureTypes;  // OStim furniture type chain, empty = none
 			std::string furnitureMatched;              // anchors.json entry used (log)

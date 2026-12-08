@@ -139,15 +139,27 @@ namespace OAA::Environment
 		logger::info("environment: loose humanoid skeleton files: {}", skeleton ? "present (custom skeleton such as XPMSE)" : "none (vanilla or packed in a BSA)");
 	}
 
+	namespace
+	{
+		std::string JoinTags(const std::vector<std::string>& a_tags)
+		{
+			std::string out;
+			for (const auto& t : a_tags) {
+				out += (out.empty() ? "" : ",") + t;
+			}
+			return out.empty() ? "-" : out;
+		}
+	}
+
 	void LogSettingsIfChanged(const Settings& s)
 	{
 		const auto line = std::format(
 			"enabled={} mode={} move={} strength={:.2f} h/v={:.2f}/{:.2f} maxOffset={:.0f} settle/sample={:.1f}/{:.1f} legIK={} keepFeet={} kneelLift={} tiptoe={:.1f}/{:.2f} armIK={} followMove={} "
-			"spineLean={:.2f} neckIK={} neckAll={} neckMax={:.0f} heelAware={} restoreHeels={} sceneScale={} creatures={} creatureHeight={} sexlab={} sexlabHands={} contact={:.0f} ppaFollow={} ppaPenisBase={} furniture={} "
+			"spineLean={:.2f} neckIK={} neckAll={} neckMax={:.0f} heelAware={} restoreHeels={} sceneScale={} creatures={} creatureHeight={} sexlab={} sexlabHands={} contact={:.0f} skipHeightTags={} ppaFollow={} ppaPenisBase={} furniture={} "
 			"probe={} maxLift={:.0f} updateHook={} verbose={}{}",
 			s.enabled, s.mode == Mode::kStage ? "stage" : "realtime", static_cast<int>(s.moveMode), s.strength, s.horizontalScale, s.verticalScale,
 			s.maxOffset, s.settleSeconds, s.sampleSeconds, s.legIK, s.keepFeetOnFloor, s.kneelLift, s.tiptoeMax, s.tiptoeShare, s.armIK, s.followManualMove, s.spineLean, s.neckIK, s.neckAllMouth, s.neckMaxAngle, s.heelAware, s.restoreHeels, s.sceneScale, s.creatures,
-			s.creatureHeight, s.sexlab, s.sexlabHands, s.contactDistance, s.ppaFollow, s.ppaPenisBase, s.furniture, s.surfaceProbe, s.maxLift, s.updateHook, s.verbose,
+			s.creatureHeight, s.sexlab, s.sexlabHands, s.contactDistance, JoinTags(s.skipHeightTags), s.ppaFollow, s.ppaPenisBase, s.furniture, s.surfaceProbe, s.maxLift, s.updateHook, s.verbose,
 			REL::Module::IsVR() ? std::format(" vrLegIK={} vrReapply={} vrDrawHook={} (leg IK in VR: {})", s.vrLegIK, s.vrLegIKReapply, VRDrawHooked(), s.LegIKOn() ? "on" : "off") : ""s);
 		std::scoped_lock lock(g_settingsLock);
 		if (line != g_lastSettings) {
