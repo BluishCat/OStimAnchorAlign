@@ -53,6 +53,8 @@
     "Kiss: max tiptoe": "Kiss: max tiptoe",
     "When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.": "When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.",
     "Kiss: shorter actor's share": "Kiss: shorter actor's share",
+    "Max rise toward a partner who can't move": "Max rise toward a partner who can't move",
+    "A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.": "A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
     "Arm IK": "Arm IK",
     "Make touching hands reach": "Make touching hands reach",
     "Touch distance": "Touch distance",

@@ -204,6 +204,9 @@ namespace OAA
 			float tiptoe = 0.0f;
 			float tiptoeLogged = 0.0f;
 			float tiptoeCapLogged = -1.0f;
+			// may go up by straightening the knees (partner can't move vertically), feet kept flat
+			bool kneeRise = false;
+			float riseCapLogged = -1.0f;
 			bool tipWritten = false;
 			std::array<RE::NiPointer<RE::NiAVObject>, 2> tipFoot;
 			std::array<RE::NiMatrix3, 2> tipLocal{};

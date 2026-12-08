@@ -1,6 +1,7 @@
 #include "TestScene.h"
 
 #include "OStimBridge.h"
+#include "SceneScales.h"
 #include "SexLabBridge.h"
 
 namespace OAA::TestScene
@@ -251,11 +252,23 @@ namespace OAA::TestScene
 					order = { player, partner };
 				}
 			}
-			const int32_t id = a_animation.empty() ? Bridge::StartScene(order) : Bridge::StartSceneAt(order, a_animation);
+			// OStim's safe starting-node call dereferences an unknown id (CTD), so check the scene
+			// files first: the index has every scene OStim loaded from Data/SKSE/Plugins/OStim/scenes
+			if (!a_animation.empty() && SceneScales::GetLayout(a_animation).empty()) {
+				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_animation));
+				return;
+			}
+			int32_t id = a_animation.empty() ? Bridge::StartScene(order) : Bridge::StartSceneAt(order, a_animation);
+			if (id == -2 && order.size() == 2) {
+				// OStim refuses a scene whose actor slots the actors don't fit (intended sex, penis /
+				// vagina requirements): try the other way round before giving up
+				std::swap(order[0], order[1]);
+				id = Bridge::StartSceneAt(order, a_animation);
+			}
 			const auto who = std::format("{} ({}{}{}){}", Describe(partner), how, partner->IsInCombat() ? ", in combat" : "",
 				partner->IsHostileToActor(player) ? ", hostile" : "", a_animation.empty() ? ""s : std::format(", scene '{}'", a_animation));
 			if (id == -2) {
-				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_animation));
+				SetStatus(std::format("OStim won't start '{}' with {} and the player in either order: the actors don't fit its slots (check the sexes the scene needs, e.g. male + female, and OStim's 'intended sex only' option)", a_animation, Describe(partner)));
 				return;
 			}
 			if (id < 0) {

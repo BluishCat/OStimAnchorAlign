@@ -53,6 +53,8 @@
     "Kiss: max tiptoe": "キス：背伸びの上限",
     "When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.": "立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。0でオフ。",
     "Kiss: shorter actor's share": "キス：背の低い側の分担",
+    "Max rise toward a partner who can't move": "動けない相手に向けて上げる量の上限",
+    "A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.": "立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。",
     "Arm IK": "腕のIK",
     "Make touching hands reach": "触る手を相手に届かせる",
     "Max hand shift": "手の移動の上限",

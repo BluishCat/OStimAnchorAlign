@@ -2341,6 +2341,36 @@ namespace OAA
 					}
 				}
 			};
+			// a standing (or squatting) actor tied to a partner that can't move vertically (lying,
+			// creature, VR player) is the only one that can close the gap upward: let it go up by
+			// straightening the knees, feet kept flat where the animation puts them (cowgirl squats
+			// over a lying partner sank into the hips when the squatting actor was the shorter one)
+			for (auto& a : a_state.actors) {
+				a.kneeRise = false;
+			}
+			if (cfg.LegIKOn() && cfg.standRiseMax > 0.0f) {
+				for (const auto& r : rels) {
+					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
+					for (const auto [s, p] : { std::pair{ ia, ib }, std::pair{ ib, ia } }) {
+						auto& as = a_state.actors[s];
+						if (as.kneeRise || !as.grounded || as.lying || as.kneeling || as.creature || as.vrPlayer || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
+							continue;
+						}
+						std::string legInfo;
+						const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr);
+						const float cap = std::min(cfg.standRiseMax * as.height, legCap);
+						if (cfg.verbose && std::fabs(cap - as.riseCapLogged) > 1.0f) {
+							as.riseCapLogged = cap;
+							logger::info("thread {} actor {:08X}: partner {:08X} can't move up or down, knees can raise this actor {:.1f} (limit {:.1f});{}", a_state.threadID, as.formID,
+								a_state.actors[p].formID, legCap, cfg.standRiseMax * as.height, legInfo);
+						}
+						if (cap > 0.3f) {
+							tipMax[s] = cap;
+							as.kneeRise = true;
+						}
+					}
+				}
+			}
 			passes();
 			// tiptoe: a kiss between two standing actors where the taller one bends down and the
 			// shorter one was held at the floor: solve again with the shorter one allowed up a bit,
@@ -2571,7 +2601,9 @@ namespace OAA
 			}
 			// the feet go up by footRaise on top of what our own lowering asks for
 			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(a.currentWorld.z, 0.0f))) : 0.0f;
-			const bool standIK = standing && (a.currentWorld.z < -0.3f || raise > 0.3f);
+			// raised by straightening the knees (partner can't move): same leg IK, feet stay planted
+			const bool kneeRiseIK = standing && a.kneeRise && a.currentWorld.z > 0.3f;
+			const bool standIK = standing && (a.currentWorld.z < -0.3f || raise > 0.3f || kneeRiseIK);
 			const auto ikLocal = liftPart > 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart }) :
 			                     raise > 0.0f  ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, raise }) :
 			                                     local;
@@ -2785,7 +2817,7 @@ namespace OAA
 				std::string s;
 				for (size_t i = 0; i < n; ++i) {
 					const auto& a = a_state.actors[i];
-					s += std::format(" [{}] h={:.3f} support={:.1f}{} lift={:.1f} solved={} applied={}", i, a.height, a.supportHeight, a.seated ? " seated"s : a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : " grounded"s) : " lifted"s, a.lift, Fmt(solved[i]), Fmt(a.currentWorld));
+					s += std::format(" [{}] h={:.3f} support={:.1f}{} lift={:.1f} solved={} applied={}", i, a.height, a.supportHeight, a.seated ? " seated"s : a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : a.kneeRise ? " grounded(knee rise)"s : " grounded"s) : " lifted"s, a.lift, Fmt(solved[i]), Fmt(a.currentWorld));
 					for (size_t k = 0; k < 2; ++k) {
 						if (a.arms[k].weight > 0.0f) {
 							s += std::format(" {}hand->{}(w={:.2f} shift={} gap={} err={:.1f})", k ? "R" : "L", a.arms[k].target, a.arms[k].weight,

@@ -382,6 +382,9 @@ namespace OAA::UI
 			BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
 			Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
 			EndDisabled();
+			Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
+			Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
+				"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
 			EndDisabled();
 
 			SeparatorText(T("Arm IK", "腕のIK"));
