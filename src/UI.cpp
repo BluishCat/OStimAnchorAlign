@@ -382,6 +382,15 @@ namespace OAA::UI
 			BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
 			Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
 			EndDisabled();
+			Slider("Spread the feet: share", "足を開く：分担", "spreadshare", &g_cfg.spreadShare, 0.0f, 0.9f);
+			Help("A standing actor that is lowered also spreads its feet outward instead of only bending the knees, the way people stand wider to get down to a shorter partner. Share of the lowering done by the wider stance (0.4 = 40%). 0 = off.",
+				"下げられる立ち姿勢の側は、膝を曲げるだけでなく足を外に開いて腰を下げます（背の低い相手に合わせて足幅を広げる立ち方）。下げる分のうち、足を開いて受け持つ割合です（0.4 = 40%）。0でオフ。");
+			BeginDisabled(g_cfg.spreadShare <= 0.0f);
+			Slider("Spread the feet: max stance angle", "足を開く：開く角度の上限", "spreadangle", &g_cfg.spreadMaxAngle, 0.0f, 35.0f, "%.0f");
+			Slider("Spread the feet: knees alone up to", "足を開く：膝だけで下げる量", "spreadmin", &g_cfg.spreadMinDrop, 0.0f, 20.0f, "%.1f");
+			Help("Small lowerings are done by the knees alone up to this far (x height); the feet spread only for the part beyond it. A foot never moves onto a partner's foot or calf.",
+				"この量（身長倍）までの小さな下げは膝だけで行い、それを超えた分だけ足を開きます。相手の足やふくらはぎの上には足を動かしません。");
+			EndDisabled();
 			Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
 			Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
 				"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");

@@ -165,7 +165,110 @@ namespace OAA::LegIK
 		}
 	}
 
-	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo)
+	namespace
+	{
+		RE::NiPoint3 Flat(const RE::NiPoint3& v) { return { v.x, v.y, 0.0f }; }
+
+		// common outward foot shift for both legs (see Spread); a_side[leg] receives the outward direction
+		float SolveSpread(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetWorld, const Spread& a_cfg, std::array<RE::NiPoint3, 2>& a_side, Result& a_result)
+		{
+			std::array<RE::NiPoint3, 2> H{}, F{};
+			std::array<float, 2> L{};
+			for (size_t leg = 0; leg < kLegs.size(); ++leg) {
+				const auto thigh = a_root->GetObjectByName(kLegs[leg].thigh);
+				const auto calf = a_root->GetObjectByName(kLegs[leg].calf);
+				const auto foot = a_root->GetObjectByName(kLegs[leg].foot);
+				if (!thigh || !calf || !foot || !IsAncestor(thigh, calf) || !IsAncestor(calf, foot)) {
+					return 0.0f;
+				}
+				H[leg] = thigh->world.translate;
+				F[leg] = foot->world.translate;
+				L[leg] = Len(calf->world.translate - H[leg]) + Len(F[leg] - calf->world.translate);
+			}
+			const auto across = Flat(H[0] - H[1]);  // right hip -> left hip
+			if (Len(across) < 1.0f) {
+				return 0.0f;
+			}
+			a_side[0] = Norm(across);
+			a_side[1] = a_side[0] * -1.0f;
+			if (a_cfg.follow <= 0.0f) {
+				return std::max(0.0f, a_cfg.prev);  // re-bend with last frame's value
+			}
+
+
+			float wanted = 1e9f, s = 1e9f;
+			int limit = 0;
+			if (std::fabs(F[0].z - F[1].z) > a_cfg.footLevel) {
+				wanted = s = 0.0f;
+				limit = 3;
+			} else {
+				const float tanMax = std::tan(std::clamp(a_cfg.maxAngle, 0.0f, 1.2f));
+				for (size_t leg = 0; leg < 2; ++leg) {
+					const auto T = F[leg] - a_offsetWorld;
+					const auto HT = T - H[leg];
+					const float d0 = Len(HT);
+					const float dA = Len(F[leg] - H[leg]);
+					const float vertical = H[leg].z - T.z;
+					const float shorten = dA - d0 - a_cfg.minDrop;  // what the knees would bend beyond minDrop
+					if (shorten <= 0.0f || vertical < 0.25f * L[leg]) {
+						wanted = s = 0.0f;
+						break;
+					}
+					// target hip -> foot length: the knees keep (1 - share) of the shortening
+					const float d1 = std::min(d0 + a_cfg.share * shorten, L[leg] - 0.01f);
+					const float c = HT.Dot(a_side[leg]);  // the foot's outward position seen from the hip
+					const float need = -c + std::sqrt(std::max(0.0f, c * c + d1 * d1 - d0 * d0));
+					const float cap = std::max(0.0f, tanMax * vertical - c);
+					wanted = std::min(wanted, need);
+					if (cap < need && cap < s) {
+						limit = 1;
+					}
+					s = std::min(s, std::min(need, cap));
+				}
+			}
+			if (!(s < 1e8f) || !std::isfinite(s)) {
+				s = wanted = 0.0f;
+			}
+			// partners' legs: never move a foot onto them
+			for (int i = 0; i < 10 && s > 0.3f; ++i) {
+				bool blocked = false;
+				for (size_t leg = 0; leg < 2 && !blocked; ++leg) {
+					const auto T = F[leg] - a_offsetWorld;
+					const auto T1 = T + a_side[leg] * s;
+					for (const auto& o : a_cfg.obstacles) {
+						if (o.z - T.z > a_cfg.obstacleHeight) {
+							continue;  // above the feet (a carried partner's legs)
+						}
+						const float d1 = Len(Flat(T1 - o));
+						if (d1 < a_cfg.clearance && d1 < Len(Flat(T - o)) - 0.01f) {
+							blocked = true;
+							break;
+						}
+					}
+				}
+				if (!blocked) {
+					break;
+				}
+				s *= 0.7f;
+				limit = 2;
+				if (i == 9) {
+					s = 0.0f;
+				}
+			}
+			if (s <= 0.3f) {
+				s = 0.0f;
+			}
+			const float prev = std::max(0.0f, a_cfg.prev);
+			// shrinking follows 3x faster: a spread lagging behind a shrinking lowering stretches the
+			// legs (an instant per-frame cap instead kept the spread near 0 in game)
+			s = prev + (s - prev) * std::clamp(a_cfg.follow * (s < prev ? 3.0f : 1.0f), 0.0f, 1.0f);
+			a_result.spreadWanted = wanted;
+			a_result.spreadLimit = limit;
+			return s < 0.05f ? 0.0f : s;
+		}
+	}
+
+	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo, const Spread* a_spread)
 	{
 		Result result;
 		if (!a_root) {
@@ -184,6 +287,16 @@ namespace OAA::LegIK
 		}
 		const auto forward = a_root->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
 
+		std::array<RE::NiPoint3, 2> side{};
+		float spread = 0.0f;
+		if (a_spread && a_mode == Mode::kStand && a_spread->share > 0.0f) {
+			spread = SolveSpread(a_root, offsetWorld, *a_spread, side, result);
+			if (!std::isfinite(spread)) {
+				spread = 0.0f;
+			}
+		}
+		result.spread = spread;
+
 		for (size_t leg = 0; leg < kLegs.size(); ++leg) {
 			const auto thigh = a_root->GetObjectByName(kLegs[leg].thigh);
 			const auto calf = a_root->GetObjectByName(kLegs[leg].calf);
@@ -200,7 +313,8 @@ namespace OAA::LegIK
 			const auto K = calf->world.translate;
 			const auto F = foot->world.translate;
 			const auto footRot = foot->world.rotate;
-			const auto T = F - offsetWorld;  // where the animation had the foot before we moved the body
+			// where the animation had the foot before we moved the body (+ the wider stance)
+			const auto T = F - offsetWorld + side[leg] * spread;
 
 			const float a = Len(K - H);
 			const float b = Len(F - K);

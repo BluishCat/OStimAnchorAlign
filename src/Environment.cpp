@@ -154,11 +154,11 @@ namespace OAA::Environment
 	void LogSettingsIfChanged(const Settings& s)
 	{
 		const auto line = std::format(
-			"enabled={} mode={} move={} strength={:.2f} h/v={:.2f}/{:.2f} maxOffset={:.0f} settle/sample={:.1f}/{:.1f} legIK={} keepFeet={} kneelLift={} tiptoe={:.1f}/{:.2f} standRise={:.0f} armIK={} followMove={} "
+			"enabled={} mode={} move={} strength={:.2f} h/v={:.2f}/{:.2f} maxOffset={:.0f} settle/sample={:.1f}/{:.1f} legIK={} keepFeet={} kneelLift={} tiptoe={:.1f}/{:.2f} standRise={:.0f} spread={:.2f}/{:.0f}/{:.1f} armIK={} followMove={} "
 			"spineLean={:.2f} neckIK={} neckAll={} neckMax={:.0f} heelAware={} restoreHeels={} sceneScale={} creatures={} creatureHeight={} sexlab={} sexlabHands={} contact={:.0f} skipHeightTags={} ppaFollow={} ppaPenisBase={} furniture={} "
 			"probe={} maxLift={:.0f} updateHook={} verbose={}{}",
 			s.enabled, s.mode == Mode::kStage ? "stage" : "realtime", static_cast<int>(s.moveMode), s.strength, s.horizontalScale, s.verticalScale,
-			s.maxOffset, s.settleSeconds, s.sampleSeconds, s.legIK, s.keepFeetOnFloor, s.kneelLift, s.tiptoeMax, s.tiptoeShare, s.standRiseMax, s.armIK, s.followManualMove, s.spineLean, s.neckIK, s.neckAllMouth, s.neckMaxAngle, s.heelAware, s.restoreHeels, s.sceneScale, s.creatures,
+			s.maxOffset, s.settleSeconds, s.sampleSeconds, s.legIK, s.keepFeetOnFloor, s.kneelLift, s.tiptoeMax, s.tiptoeShare, s.standRiseMax, s.spreadShare, s.spreadMaxAngle, s.spreadMinDrop, s.armIK, s.followManualMove, s.spineLean, s.neckIK, s.neckAllMouth, s.neckMaxAngle, s.heelAware, s.restoreHeels, s.sceneScale, s.creatures,
 			s.creatureHeight, s.sexlab, s.sexlabHands, s.contactDistance, JoinTags(s.skipHeightTags), s.ppaFollow, s.ppaPenisBase, s.furniture, s.surfaceProbe, s.maxLift, s.updateHook, s.verbose,
 			REL::Module::IsVR() ? std::format(" vrLegIK={} vrReapply={} vrDrawHook={} (leg IK in VR: {})", s.vrLegIK, s.vrLegIKReapply, VRDrawHooked(), s.LegIKOn() ? "on" : "off") : ""s);
 		std::scoped_lock lock(g_settingsLock);

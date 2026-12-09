@@ -15,6 +15,26 @@ namespace OAA::LegIK
 		RE::NiMatrix3 calfLocal{};  // what we wrote into the left calf (to check it survives the frame)
 		RE::NiAVObject* calf = nullptr;
 		float footError = 0.0f;     // distance between the planted target and the solved foot (left leg)
+		float spread = 0.0f;        // how far each planted foot was moved outward (world units, both feet alike)
+		float spreadWanted = 0.0f;  // ... before the angle / obstacle limits
+		int spreadLimit = 0;        // what limited it: 0 none, 1 stance angle, 2 partner's leg, 3 feet at different heights
+	};
+
+	// Wider stance for a lowered standing actor: besides bending the knees, the planted feet move
+	// outward (along the hip line), so the hips come down with less knee bend, the way people
+	// stand to get down to a shorter partner. Both feet move by the same amount, so the hips stay
+	// centred.
+	struct Spread
+	{
+		float share = 0.0f;      // share of the leg shortening done by spreading (0 = off)
+		float maxAngle = 0.0f;   // radians: a leg never stands wider than this from vertical (front view)
+		float minDrop = 0.0f;    // world units: this much shortening is left to the knees alone
+		float footLevel = 0.0f;  // world units: feet further apart in height than this = no spread (one leg lifted)
+		float clearance = 0.0f;  // world units: a moved foot keeps this far (horizontally) from every obstacle
+		float obstacleHeight = 0.0f;  // world units: only obstacles at most this far above the foot count (a carried partner's dangling legs don't)
+		std::vector<RE::NiPoint3> obstacles;  // partners' feet and calves, world
+		float prev = 0.0f;       // spread used last frame
+		float follow = 1.0f;     // 0..1: how far it moves toward the new value this frame (0 = keep prev)
 	};
 
 	enum class Mode
@@ -26,7 +46,9 @@ namespace OAA::LegIK
 	// Bends both legs so the planted parts stay where the animation put them, while the whole body
 	// is shifted by a_offsetLocal (the translation we added to the skeleton's "NPC" node).
 	// Call after the actor's animation pose has been written for this frame.
-	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo = nullptr);
+	// a_spread (kStand only): also widen the stance, see Spread.
+	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo = nullptr,
+		const Spread* a_spread = nullptr);
 
 	// Two-bone IK for a chain upper -> lower -> end (helper nodes in between are fine): moves the end
 	// effector to a_target, keeping the joint bending the way the animation bends it (a_fallbackPole

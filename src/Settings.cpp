@@ -71,6 +71,9 @@ namespace OAA
 		s.tiptoeMax = std::clamp(ReadFloat(L"LegIK", L"fTiptoeMax", s.tiptoeMax), 0.0f, 10.0f);
 		s.tiptoeShare = std::clamp(ReadFloat(L"LegIK", L"fTiptoeShare", s.tiptoeShare), 0.05f, 0.95f);
 		s.standRiseMax = std::clamp(ReadFloat(L"LegIK", L"fStandRiseMax", s.standRiseMax), 0.0f, 30.0f);
+		s.spreadShare = std::clamp(ReadFloat(L"LegIK", L"fSpreadShare", s.spreadShare), 0.0f, 0.9f);
+		s.spreadMaxAngle = std::clamp(ReadFloat(L"LegIK", L"fSpreadMaxAngle", s.spreadMaxAngle), 0.0f, 35.0f);
+		s.spreadMinDrop = std::clamp(ReadFloat(L"LegIK", L"fSpreadMinDrop", s.spreadMinDrop), 0.0f, 20.0f);
 		s.lyingHeight = std::clamp(ReadFloat(L"General", L"fLyingHeight", s.lyingHeight), 0.0f, 200.0f);
 		s.kneelTorsoUp = std::clamp(ReadFloat(L"LegIK", L"fKneelTorsoUp", s.kneelTorsoUp), 0.0f, 100.0f);
 		s.armIK = ReadInt(L"ArmIK", L"bEnabled", 1) != 0;
@@ -206,6 +209,9 @@ namespace OAA
 		WriteFloat(L"LegIK", L"fTiptoeMax", tiptoeMax);
 		WriteFloat(L"LegIK", L"fTiptoeShare", tiptoeShare);
 		WriteFloat(L"LegIK", L"fStandRiseMax", standRiseMax);
+		WriteFloat(L"LegIK", L"fSpreadShare", spreadShare);
+		WriteFloat(L"LegIK", L"fSpreadMaxAngle", spreadMaxAngle);
+		WriteFloat(L"LegIK", L"fSpreadMinDrop", spreadMinDrop);
 		WriteFloat(L"LegIK", L"fKneelTorsoUp", kneelTorsoUp);
 		WriteInt(L"ArmIK", L"bEnabled", armIK ? 1 : 0);
 		WriteFloat(L"ArmIK", L"fReach", handReach);

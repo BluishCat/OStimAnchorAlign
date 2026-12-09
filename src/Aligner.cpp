@@ -1096,7 +1096,11 @@ namespace OAA
 					}
 				}
 			}
-			const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand);
+			LegIK::Spread keep;
+			keep.share = e.spread > 0.0f ? 1.0f : 0.0f;
+			keep.prev = e.spread;
+			keep.follow = 0.0f;
+			const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand, nullptr, &keep);
 			if (r.applied) {
 				e.calf.reset(r.calf);
 				e.calfLocal = r.calfLocal;
@@ -2641,11 +2645,43 @@ namespace OAA
 					continue;
 				}
 				std::string failInfo;
-				const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo);
+				// wider stance: only while lowered (not when the knees straighten to go up)
+				LegIK::Spread spread;
+				if (!kneelIK && !kneeRiseIK && !a.creature && cfg.spreadShare > 0.0f) {
+					spread.share = cfg.spreadShare;
+					spread.maxAngle = cfg.spreadMaxAngle * 0.0174533f;
+					spread.minDrop = cfg.spreadMinDrop * a.height;
+					spread.footLevel = 8.0f * a.height;
+					spread.clearance = 10.0f * a.height;
+					spread.obstacleHeight = 15.0f * a.height;
+					spread.prev = a.legSpread;
+					spread.follow = std::clamp(alpha, 0.0f, 1.0f);
+					static const std::array<RE::BSFixedString, 4> kLegBones{ "NPC L Foot [Lft ]", "NPC R Foot [Rft ]", "NPC L Calf [LClf]", "NPC R Calf [RClf]" };
+					for (const auto& b : a_state.actors) {
+						if (&b == &a || !b.root) {
+							continue;
+						}
+						for (const auto& boneName : kLegBones) {
+							if (const auto o = b.root->GetObjectByName(boneName); o && LegIK::Finite(o->world.translate)) {
+								spread.obstacles.push_back(o->world.translate);
+							}
+						}
+					}
+				}
+				const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo,
+					spread.share > 0.0f ? &spread : nullptr);
+				a.legSpread = r.applied ? r.spread : 0.0f;
+				if (cfg.verbose && std::fabs(a.legSpread - a.legSpreadLogged) > 1.0f) {
+					a.legSpreadLogged = a.legSpread;
+					static constexpr const char* kLimit[]{ "-", "stance angle", "partner's leg", "feet at different heights" };
+					logger::info("thread {} actor {:08X}: feet spread {:.1f} outward each (wanted {:.1f}, limited by {}), lowered {:.1f}", a_state.threadID, a.formID,
+						a.legSpread, r.spreadWanted, kLimit[std::clamp(r.spreadLimit, 0, 3)], -a.currentWorld.z);
+				}
 				std::scoped_lock ikLock(_ikLock);
 				if (auto it = _ik.find(a.formID); it != _ik.end()) {
 					it->second.applied = r.applied;
 					it->second.footError = r.footError;
+					it->second.spread = a.legSpread;
 					it->second.calf.reset(r.calf);
 					it->second.calfLocal = r.calfLocal;
 				}
@@ -2659,6 +2695,7 @@ namespace OAA
 				}
 			} else {
 				ClearIK(a.formID);
+				a.legSpread = 0.0f;
 			}
 
 			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one) pitches

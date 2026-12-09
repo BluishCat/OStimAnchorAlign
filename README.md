@@ -49,6 +49,12 @@ action metadata:
   straightens the knees to go up, feet kept flat on the floor, e.g. a shorter actor squatting over a
   lying partner in cowgirl no longer sinks into the hips. At most `fStandRiseMax` (15) and what the
   knees can straighten.
+- **Wider stance** (since 0.12.2, `fSpreadShare`, `fSpreadMaxAngle`, `fSpreadMinDrop`): a standing actor
+  that is lowered also spreads its feet outward instead of only bending the knees, the way people stand
+  wider to get down to a shorter partner. The feet take `fSpreadShare` (40%) of the lowering beyond
+  `fSpreadMinDrop` (2; small lowerings stay knees only), up to a stance of `fSpreadMaxAngle` (20°) per
+  leg. Both feet move alike, so the hips stay centred. A foot never moves onto a partner's foot or calf,
+  and there is no spread when one foot is lifted.
 - In lift/carry scenes, only the lifted actor is moved vertically.
 - A kneeling actor (incl. sitting on heels) that is too low raises the hips by straightening the thighs;
   knees and feet stay planted. Actors lying on the floor are never moved vertically.
@@ -137,6 +143,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.12.2** (in development): wider stance: a lowered standing actor also spreads its feet outward instead of only bending the knees (`[LegIK] fSpreadShare` 0.4, `fSpreadMaxAngle` 20, `fSpreadMinDrop` 2; menu: Leg IK > Spread the feet). Keeps clear of the partners' feet and calves; off when one foot is lifted.
 - **0.12.1**: a standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up, feet kept flat (`[LegIK] fStandRiseMax` 15, 0 = off; menu: Leg IK > Max rise toward a partner who can't move): a shorter actor squatting over a lying partner (cowgirl, e.g. Billyy Crab Under) sank into the hips because neither actor could go up. Reported by JayJeffJackson. The test scene button retries with the actors swapped when OStim refuses the order, and checks the scene id first (OStim crashed on an unknown id). Also: SexLab scenes with a tag in `[SexLab] sSkipHeightTags` (default `petite`; comma separated, empty = off) get no height alignment: Petite animations are made for the height difference already, and correcting it again put the taller actor far too low. Per scene, so other scenes running at the same time keep being aligned. Suggested by MalicoVuckovic.
 - **0.12.0**: tiptoe: in a kiss between two standing actors the shorter one rises on tiptoe (knees straighten, heels come up, balls of the feet stay on the floor) and the taller one bends less (`[LegIK] fTiptoeMax` 8, `fTiptoeShare` 0.35; menu: Leg IK > Kiss: max tiptoe / shorter actor's share). How far is limited by what the legs and feet can carry (about 4 for a 0.82 partner of a 1.03 actor). Touching hands follow the partner when you move an actor with OStim's alignment menu (Y) or SexLab's position adjust, instead of letting go (`[ArmIK] bFollowManualMove`, menu: "Hands follow manual alignment"). OStim: the move is measured against the scene's own actor offsets, so saved alignments re-applied on a later visit count too; SexLab: moves made during the stage. Beyond `fMaxShift` the hand lets go as before.
 - **0.11.2**: Skyrim VR: leg IK is off by default (`[VR] bLegIK = 0`), because the knee bend doesn't show during live play yet and the feet sank into the floor. When the VR player is lifted, the grounded partner may now go down (with VR leg IK on). All runtimes: OAA's stage clock and sampling stop while the game is paused by a menu, so a scene started from a pausing menu is no longer measured in the previous animation's pose (standing actors classed as lying/kneeling). Reported and tested by Unitek1.

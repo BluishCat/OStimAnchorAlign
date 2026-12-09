@@ -193,6 +193,8 @@ namespace OAA
 			float footRaiseApplied = 0.0f;  // ... as used by the leg IK last frame
 			float footRaiseLogged = 0.0f;
 			float footRaiseTarget = 0.0f;
+			float legSpread = 0.0f;        // [LegIK] fSpreadShare: outward foot shift in effect (world units)
+			float legSpreadLogged = 0.0f;
 			float lowered = 0.0f;        // how far below the highest grounded partner the framework placed the actor
 			// [ArmIK] bFollowManualMove: how far the user moved the actor away from where the scene
 			// puts it (OStim's alignment menu, SexLab's position adjust), world
@@ -297,6 +299,7 @@ namespace OAA
 			RE::NiPointer<RE::NiAVObject> calf;
 			RE::NiMatrix3 calfLocal{};
 			float footError = 0.0f;
+			float spread = 0.0f;   // outward foot shift of the last solve (re-bent with the same value)
 			uint32_t persisted = 0;
 			uint32_t overwritten = 0;
 		};

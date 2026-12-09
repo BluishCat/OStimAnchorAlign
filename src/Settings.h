@@ -43,6 +43,9 @@ namespace OAA
 		float tiptoeShare = 0.35f;  // ... taking this share of the height gap (the taller one bends the rest)
 		float standRiseMax = 15.0f;  // a standing/squatting actor whose partner can't move up or down (lying, creature) may
 		                             // straighten its knees to go up this far (x height, feet stay flat; 0 = off)
+		float spreadShare = 0.4f;     // a lowered standing actor also spreads its feet: share of the leg shortening (0 = off)
+		float spreadMaxAngle = 20.0f; // degrees: widest stance per leg from vertical (front view)
+		float spreadMinDrop = 2.0f;   // x height: this much is done by the knees alone before the feet spread
 		float kneelRiseShare = 0.75f;
 		float kneelHeight = 12.0f;
 		float kneelMinHipHeight = 18.0f;
