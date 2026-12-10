@@ -1026,7 +1026,7 @@ namespace OAA
 		a_actor.appliedLocal = {};
 	}
 
-	void Aligner::SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel)
+	void Aligner::SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const LegIK::Spread* a_spread)
 	{
 		std::scoped_lock lock(_ikLock);
 		auto& e = _ik[a_id];
@@ -1036,6 +1036,8 @@ namespace OAA
 		}
 		e.kneel = a_kneel;
 		e.offsetLocal = a_offsetLocal;
+		if (a_spread)
+			e.request = *a_spread;
 		_ikCount = _ik.size();
 	}
 
@@ -1044,9 +1046,18 @@ namespace OAA
 		if (a_id == 0) {
 			return;
 		}
-		std::scoped_lock lock(_ikLock);
-		_ik.erase(a_id);
-		_ikCount = _ik.size();
+		RE::NiPointer<RE::NiAVObject> refresh;
+		{
+			std::scoped_lock lock(_ikLock);
+			if (auto it = _ik.find(a_id); it != _ik.end() && ReleaseLegs(it->second))
+				refresh = it->second.poseRoot;
+			_ik.erase(a_id);
+			_ikCount = _ik.size();
+		}
+		if (auto* npc = refresh ? refresh->GetObjectByName(kNpcNode) : nullptr) {
+			RE::NiUpdateData ud{};
+			npc->Update(ud);
+		}
 	}
 
 	void Aligner::OnActorAnimated(RE::Actor* a_actor)
@@ -1055,65 +1066,79 @@ namespace OAA
 		(void)a_actor;  // diagnostics only; the IK runs from the per-frame update
 	}
 
-	void Aligner::OnDraw()
+	bool Aligner::ReleaseLegs(IKEntry& e)
 	{
-		_drawCalls.fetch_add(1, std::memory_order_relaxed);
-		if (_vrReapply.load(std::memory_order_relaxed) == 0 || IsPaused() || _ikCount.load(std::memory_order_relaxed) == 0) {
+		bool restored = false;
+		if (e.poseStored) {
+			for (size_t i = 0; i < e.bones.size(); ++i) {
+				if (e.bones[i] && e.bones[i]->local.rotate == e.wrote[i]) {
+					e.bones[i]->local.rotate = e.original[i];
+					restored = true;
+				}
+			}
+		}
+		e.poseStored = false;
+		return restored;
+	}
+
+	void Aligner::OnPostAnimation(RE::Actor* actor)
+	{
+		_postCalls.fetch_add(1, std::memory_order_relaxed);
+		// Sample before _ikLock: waiting for the main pass must not hide an overlap.
+		if (_updateActive.load())
+			_postOverlap.fetch_add(1, std::memory_order_relaxed);
+		if (!actor || actor->IsPlayerRef() || IsPaused() || _gamePaused || _vrReapply.load() == 0 || _ikCount.load() == 0)
 			return;
+		static thread_local bool inside = false;
+		if (inside)
+			return;
+		struct Guard { bool& flag; ~Guard() { flag = false; } } guard{ inside };
+		inside = true;
+		std::scoped_lock lock(_ikLock);
+		const auto it = _ik.find(actor->GetFormID());
+		const auto root = actor->Get3D(false);
+		if (it == _ik.end() || !root)
+			return;
+		auto& e = it->second;
+		if (root != e.poseRoot.get()) {
+			e.poseStored = false;
+			e.poseRoot.reset(root);
+			static const std::array<RE::BSFixedString, 6> names{
+				"NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]",
+				"NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" };
+			for (size_t i = 0; i < names.size(); ++i)
+				e.bones[i].reset(root->GetObjectByName(names[i]));
 		}
-		std::scoped_lock ikLock(_ikLock);
-		for (auto& [fid, e] : _ik) {
-			if (!e.applied || !e.calf) {
-				continue;
-			}
-			bool same = true;
-			const auto& m = e.calf->local.rotate;
-			for (int r = 0; r < 3 && same; ++r) {
-				for (int c = 0; c < 3; ++c) {
-					if (std::fabs(m.entry[r][c] - e.calfLocal.entry[r][c]) > 1e-4f) {
-						same = false;
-						break;
-					}
-				}
-			}
-			if (same) {
-				_drawKept.fetch_add(1, std::memory_order_relaxed);
-				continue;  // our bend from Main::Update is still there
-			}
-			const auto actor = RE::TESForm::LookupByID<RE::Actor>(fid);
-			const auto root = actor ? actor->Get3D(false) : nullptr;
-			if (!root) {
-				continue;
-			}
-			// the pose was rewritten after Main::Update, but only the local transforms: world
-			// transforms still hold last solve's bent leg until the renderer's own update. Solving on
-			// those planted the foot target one body offset too low (feet in the floor, leg straightened
-			// toward it), so refresh the NPC subtree from the new locals first.
-			static const RE::BSFixedString kNpcNode{ "NPC" };
-			static const RE::BSFixedString kLFoot{ "NPC L Foot [Lft ]" };  // e.calf is the left calf
-			if (const auto npc = root->GetObjectByName(kNpcNode); npc && npc->parent) {
-				const auto foot = e.calf->GetObjectByName(kLFoot);
-				const auto before = foot ? foot->world.translate : RE::NiPoint3{};
-				RE::NiUpdateData ud{};
-				npc->Update(ud);
-				if (foot) {
-					const float moved = (foot->world.translate - before).Length();
-					float prev = _drawStaleMax.load(std::memory_order_relaxed);
-					while (moved > prev && !_drawStaleMax.compare_exchange_weak(prev, moved, std::memory_order_relaxed)) {
-					}
-				}
-			}
-			LegIK::Spread keep;
-			keep.share = e.spread > 0.0f ? 1.0f : 0.0f;
-			keep.prev = e.spread;
-			keep.follow = 0.0f;
-			const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand, nullptr, &keep);
-			if (r.applied) {
-				e.calf.reset(r.calf);
-				e.calfLocal = r.calfLocal;
-				_drawRebent.fetch_add(1, std::memory_order_relaxed);
-			}
+		ReleaseLegs(e);
+		for (size_t i = 0; i < e.bones.size(); ++i)
+			if (e.bones[i]) e.original[i] = e.bones[i]->local.rotate;
+		if (auto* npc = root->GetObjectByName(kNpcNode)) {
+			RE::NiUpdateData ud{};
+			npc->Update(ud);
 		}
+		e.request.prev = e.spread;
+		std::string failInfo;
+		const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand,
+			e.failLogged ? nullptr : &failInfo, e.request.share > 0.0f ? &e.request : nullptr);
+		(r.applied ? _postApplied : _postFailed).fetch_add(1, std::memory_order_relaxed);
+		if (r.applied && !e.logged) {
+			e.logged = true;
+			logger::info("leg IK applied for the first time (actor {:08X}, foot error {:.2f}, post-animation)", actor->GetFormID(), r.footError);
+		}
+		if (!r.applied && !e.failLogged) {
+			e.failLogged = true;
+			logger::warn("leg IK could not use the leg bones of actor {:08X}: {} (post-animation)", actor->GetFormID(),
+				failInfo.empty() ? "too short / degenerate"s : failInfo);
+		}
+		e.request.follow = 0.0f;  // repeated callbacks keep the spread from the latest frame's solve
+		e.applied = r.applied;
+		e.poseStored = true;
+		e.footError = r.footError;
+		e.spread = r.spread;
+		e.calf.reset(r.calf);
+		e.calfLocal = r.calfLocal;
+		for (size_t i = 0; i < e.bones.size(); ++i)
+			if (e.bones[i]) e.wrote[i] = e.bones[i]->local.rotate;
 	}
 
 	// How far the user moved each actor away from where the scene puts it. OStim places actor i at
@@ -1551,6 +1576,12 @@ namespace OAA
 
 	void Aligner::Update(float a_delta)
 	{
+		struct UpdateGuard
+		{
+			std::atomic<bool>& active;
+			explicit UpdateGuard(std::atomic<bool>& a_active) : active(a_active) { active.store(true); }
+			~UpdateGuard() { active.store(false); }
+		} guard{ _updateActive };
 		const float dt = std::clamp(a_delta, 0.0f, 0.1f);
 
 		static bool firstCall = true;
@@ -1587,10 +1618,15 @@ namespace OAA
 					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0),
 					_pausedFrames ? std::format(", game paused for {} frames (stage clock stopped)", _pausedFrames) : ""s);
 				_pausedFrames = 0;
-				if (REL::Module::IsVR()) {
-					logger::info("VR draw: {} calls, leg bend still there {} / bent again {} (reapply {}); stale foot before re-bend: max {:.1f} units", _drawCalls.exchange(0), _drawKept.exchange(0),
-						_drawRebent.exchange(0), _vrReapply.load(), _drawStaleMax.exchange(0.0f));
-				}
+			}
+			if (REL::Module::IsVR()) {
+				const auto calls = _postCalls.exchange(0);
+				const auto applied = _postApplied.exchange(0);
+				const auto failed = _postFailed.exchange(0);
+				const auto overlap = _postOverlap.exchange(0);
+				if (!_threads.empty() || calls || applied || failed || overlap)
+					logger::info("VR post-animation: {} callbacks / {} applied / {} failed / {} overlap in the last {:.1f}s", calls, applied, failed, overlap,
+						std::chrono::duration<float>(now - lastBeat).count());
 			}
 			frames = 0;
 			lastBeat = now;
@@ -2627,7 +2663,8 @@ namespace OAA
 			}
 			if (on && cfg.LegIKOn() && a.grounded && !a.vrPlayer && (kneelIK || standIK)) {
 				a.footRaiseApplied = kneelIK ? 0.0f : raise;
-				SetIK(a.formID, ikLocal, kneelIK);
+				if (!REL::Module::IsVR())
+					SetIK(a.formID, ikLocal, kneelIK);
 				// apply right here too: this runs after the animation pose was written and before
 				// rendering (the NPC translation written here is visible), so bending now shows up
 				// if the animation didn't re-pose the legs since last frame (paused anim), our bend is
@@ -2648,7 +2685,7 @@ namespace OAA
 						}
 					}
 				}
-				if (stillBent) {
+				if (stillBent && !REL::Module::IsVR()) {
 					continue;
 				}
 				std::string failInfo;
@@ -2675,30 +2712,36 @@ namespace OAA
 						}
 					}
 				}
-				const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo,
-					spread.share > 0.0f ? &spread : nullptr);
-				a.legSpread = r.applied ? r.spread : 0.0f;
-				if (cfg.verbose && std::fabs(a.legSpread - a.legSpreadLogged) > 1.0f) {
-					a.legSpreadLogged = a.legSpread;
-					static constexpr const char* kLimit[]{ "-", "stance angle", "partner's leg", "feet at different heights" };
-					logger::info("thread {} actor {:08X}: feet spread {:.1f} outward each (wanted {:.1f}, limited by {}), lowered {:.1f}", a_state.threadID, a.formID,
-						a.legSpread, r.spreadWanted, kLimit[std::clamp(r.spreadLimit, 0, 3)], -a.currentWorld.z);
-				}
-				std::scoped_lock ikLock(_ikLock);
-				if (auto it = _ik.find(a.formID); it != _ik.end()) {
-					it->second.applied = r.applied;
-					it->second.footError = r.footError;
-					it->second.spread = a.legSpread;
-					it->second.calf.reset(r.calf);
-					it->second.calfLocal = r.calfLocal;
-				}
-				if (r.applied && !_ikLogged) {
-					_ikLogged = true;
-					logger::info("leg IK applied for the first time (actor {:08X}, foot error {:.2f})", a.formID, r.footError);
-				}
-				if (!r.applied && !a.ikFailLogged) {
-					a.ikFailLogged = true;
-					logger::warn("leg IK could not use the leg bones of actor {:08X}: {}", a.formID, failInfo.empty() ? "too short / degenerate"s : failInfo);
+				if (REL::Module::IsVR()) {
+					SetIK(a.formID, ikLocal, kneelIK, &spread);
+					std::scoped_lock ikLock(_ikLock);
+					a.legSpread = _ik.at(a.formID).spread;
+				} else {
+					const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo,
+						spread.share > 0.0f ? &spread : nullptr);
+					a.legSpread = r.applied ? r.spread : 0.0f;
+					if (cfg.verbose && std::fabs(a.legSpread - a.legSpreadLogged) > 1.0f) {
+						a.legSpreadLogged = a.legSpread;
+						static constexpr const char* kLimit[]{ "-", "stance angle", "partner's leg", "feet at different heights" };
+						logger::info("thread {} actor {:08X}: feet spread {:.1f} outward each (wanted {:.1f}, limited by {}), lowered {:.1f}", a_state.threadID, a.formID,
+							a.legSpread, r.spreadWanted, kLimit[std::clamp(r.spreadLimit, 0, 3)], -a.currentWorld.z);
+					}
+					std::scoped_lock ikLock(_ikLock);
+					if (auto it = _ik.find(a.formID); it != _ik.end()) {
+						it->second.applied = r.applied;
+						it->second.footError = r.footError;
+						it->second.spread = a.legSpread;
+						it->second.calf.reset(r.calf);
+						it->second.calfLocal = r.calfLocal;
+					}
+					if (r.applied && !_ikLogged) {
+						_ikLogged = true;
+						logger::info("leg IK applied for the first time (actor {:08X}, foot error {:.2f})", a.formID, r.footError);
+					}
+					if (!r.applied && !a.ikFailLogged) {
+						a.ikFailLogged = true;
+						logger::warn("leg IK could not use the leg bones of actor {:08X}: {}", a.formID, failInfo.empty() ? "too short / degenerate"s : failInfo);
+					}
 				}
 			} else {
 				ClearIK(a.formID);
