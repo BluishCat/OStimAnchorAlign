@@ -119,6 +119,23 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - When reporting a problem, send the log right after the session where it happened (it is overwritten on every game start), the scene or animation and stage, what you saw (a screenshot helps a lot), and whether it also happens with `bEnabled = 0` under `[General]` or with the pause hotkey. Since 0.9.2 the log starts with your setup (game runtime, SKSE, framework versions, loaded SKSE plugins, body / skeleton related plugin files, settings) and lists each actor (name, race, scale, skeleton, missing anchor bones), so you don't need to describe your load order. Set `bVerboseLog = 1` under `[Debug]` for a more detailed log.
 - Since 0.5.0 the per-frame work runs in the game's main loop. If that causes problems on your game version, `iUpdateHook = 0` under `[Debug]` switches back to the old method (0.4.0 and earlier). The plugin also falls back to it on its own if the main-loop hook can't be installed.
 
+## VR NPC leg IK timing
+
+With `[VR] bLegIK = 1` and `iLegIKReapply = 1`, NPC leg IK runs after the
+original `Character::IPostAnimationChannelUpdateFunctor` callback. On VR 1.4.15,
+this is Character vtable `[9]`, slot `1` (vtable RVA `0x16D79B8`, slot RVA
+`0x16D79C0`). The existing callback is chained, including another plugin's hook.
+The slot and executable target are checked, write access must succeed, and an
+atomic compare/exchange avoids overwriting a concurrent hook installation. If
+installation fails or the runtime is unsupported, VR leg IK is disabled and
+standing actors are not lowered by leg IK. There is no Main::Draw re-bend fallback.
+
+Alignment, leg-IK math and SE/AE execution are unchanged. VR player pinning and
+its IK exclusions are unchanged. In the preceding integrated test, live Billyy
+Cuffed Standing 2 knees were confirmed by the tester; diagnostics recorded 811
+successful applications and no overwritten bends at the draw check. The separated
+build still needs its own in-game test. Diagnostic traces are not included here.
+
 ## Compatibility
 
 - **PPA - Procedural Penis Animations**: tested and recommended. Anchor Align brings the hips together, and PPA does the final penis bending. Since 0.10.3, with PPA loaded, the penis is measured from its base bone, which PPA doesn't bend (`[PPA] bPenisBase`), and penis rules guessed for SexLab only use the hole PPA set or confirmed (`[PPA] bFollowTargets`).

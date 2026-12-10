@@ -91,56 +91,6 @@ namespace
 		}
 	};
 
-	// Skyrim VR only: a call in Main::Draw shortly after the wand (controller) nodes are updated,
-	// right before the scene is rendered (HIGGS hooks the same call, VR 1.4.15 +13233AA -> +DCF900).
-	// In VR the leg pose is rewritten after Main::Update, so the leg IK is applied again here.
-	struct VRDrawHook
-	{
-		static std::uintptr_t thunk(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4)
-		{
-			const auto result = func(a1, a2, a3, a4);
-			static bool first = true;
-			const bool onMain = std::this_thread::get_id() == g_mainThread;
-			if (first) {
-				first = false;
-				logger::info("VR draw hook is running ({})", onMain ? "main thread" : "NOT the main thread: leg IK re-apply off");
-			}
-			if (onMain) {
-				OAA::Aligner::Get().OnDraw();
-			}
-			return result;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-
-		static void Install()
-		{
-			// the wand node updates in Main::Draw (VR 1.4.15): +13233AA and +13233C7 call +DCF900,
-			// +13233D3 calls +DCF7A0. HIGGS replaces the first one with a JMP to its own code, so
-			// take the first call that is still the game's own (exact callee checked)
-			struct Site
-			{
-				std::uintptr_t offset;
-				std::uintptr_t callee;
-			};
-			static constexpr std::array kSites{ Site{ 0x13233C7, 0xDCF900 }, Site{ 0x13233D3, 0xDCF7A0 }, Site{ 0x13233AA, 0xDCF900 } };
-			const auto& module = REL::Module::get();
-			for (const auto& s : kSites) {
-				const auto addr = module.base() + s.offset;
-				const auto opcode = *reinterpret_cast<const std::uint8_t*>(addr);
-				const auto rel = *reinterpret_cast<const std::int32_t*>(addr + 1);
-				const auto callee = addr + 5 + static_cast<std::intptr_t>(rel);
-				logger::info("VR Main::Draw call site +{:X}: opcode {:02X}, callee +{:X} (expected E8 -> +{:X})", s.offset, opcode, callee - module.base(), s.callee);
-				if (opcode == 0xE8 && callee == module.base() + s.callee) {
-					func = SKSE::GetTrampoline().write_call<5>(addr, thunk);
-					OAA::g_vrDrawHooked = true;
-					logger::info("installed VR Main::Draw hook at +{:X}", s.offset);
-					return;
-				}
-			}
-			logger::warn("no usable VR Main::Draw call site (other plugins hooked them all?): leg IK is off in VR");
-		}
-	};
-
 	// Fallback: HUD menu frame advance (runs every frame while the HUD exists).
 	struct HUDAdvanceHook
 	{
@@ -159,8 +109,7 @@ namespace
 		}
 	};
 
-	// Character/PlayerCharacter::UpdateAnimation: runs after the animation pose is written,
-	// which is where the leg IK has to bend the bones.
+	// Animation-call counters; VR leg IK uses the separate post-animation callback.
 	template <class T>
 	struct UpdateAnimationHook
 	{
@@ -176,6 +125,59 @@ namespace
 			REL::Relocation<std::uintptr_t> vtbl{ a_vtbl };
 			func = vtbl.write_vfunc(0x7D, thunk);
 			logger::info("installed {}::UpdateAnimation hook", a_name);
+		}
+	};
+
+	struct PostAnimationHook
+	{
+		static void thunk(RE::IPostAnimationChannelUpdateFunctor* self)
+		{
+			func(self);
+			if (auto* actor = skyrim_cast<RE::Actor*>(self))
+				OAA::Aligner::Get().OnPostAnimation(actor);
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+		static bool Install()
+		{
+			const auto& module = REL::Module::get();
+			if (module.version() != REL::Version(1, 4, 15, 0)) {
+				logger::warn("VR {}: post-animation hook only known for 1.4.15; leg IK is off", module.version().string());
+				return false;
+			}
+			REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[9] };
+			const auto address = vtbl.address() + sizeof(void*);  // IPostAnimationChannelUpdateFunctor, slot 1
+			const auto data = module.segment(REL::Segment::rdata);
+			if (data.size() < sizeof(void*) || address < data.address() || address - data.address() > data.size() - sizeof(void*)) {
+				logger::warn("VR post-animation vtable slot is outside .rdata; leg IK is off");
+				return false;
+			}
+			const auto target = *reinterpret_cast<const std::uintptr_t*>(address);
+			if (target == reinterpret_cast<std::uintptr_t>(thunk))
+				return func.address() != 0;
+			MEMORY_BASIC_INFORMATION info{};
+			constexpr DWORD executable = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+			if (!target || !VirtualQuery(reinterpret_cast<void*>(target), &info, sizeof(info)) || info.State != MEM_COMMIT ||
+				!(info.Protect & executable) || (info.Protect & PAGE_GUARD)) {
+				logger::warn("VR post-animation target is not executable; leg IK is off");
+				return false;
+			}
+			DWORD protection = 0;
+			if (!VirtualProtect(reinterpret_cast<void*>(address), sizeof(void*), PAGE_READWRITE, &protection)) {
+				logger::warn("VR post-animation vtable could not be made writable; leg IK is off");
+				return false;
+			}
+			func = target;  // publish the chained function before the new callback becomes reachable
+			const auto previous = InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(address),
+				reinterpret_cast<void*>(thunk), reinterpret_cast<void*>(target));
+			DWORD unused = 0;
+			if (!VirtualProtect(reinterpret_cast<void*>(address), sizeof(void*), protection, &unused))
+				logger::warn("VR post-animation vtable protection could not be restored");
+			if (previous != reinterpret_cast<void*>(target)) {
+				logger::warn("VR post-animation slot changed during installation; leg IK is off");
+				return false;
+			}
+			logger::info("installed VR post-animation leg IK hook at +{:X} (Character vtable[9], slot 1); no Main::Draw re-bend", address - module.base());
+			return true;
 		}
 	};
 
@@ -264,13 +266,8 @@ namespace
 				OAA::PPA::Connect();  // optional: PPA's hole choice for guessed SexLab rules
 				OAA::NST::Connect();  // optional: align inside NSFW Scene Tilt's tilted stage
 				OAA::UI::Register();
-				if (REL::Module::IsVR()) {
-					if (REL::Module::get().version() == REL::Version(1, 4, 15, 0)) {
-						VRDrawHook::Install();
-					} else {
-						logger::warn("VR {}: Main::Draw hook only known for 1.4.15, leg IK is off in VR", REL::Module::get().version().string());
-					}
-				}
+				if (REL::Module::IsVR())
+					OAA::g_vrPostAnimationHooked.store(PostAnimationHook::Install(), std::memory_order_relaxed);
 				UpdateAnimationHook<RE::Character>::Install(RE::VTABLE_Character[0], "Character");
 				UpdateAnimationHook<RE::PlayerCharacter>::Install(RE::VTABLE_PlayerCharacter[0], "PlayerCharacter");
 			}
