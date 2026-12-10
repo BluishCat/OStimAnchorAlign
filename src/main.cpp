@@ -134,8 +134,11 @@ namespace
 		{
 			func(self);
 			auto& aligner = OAA::Aligner::Get();
-			if (aligner.HasIKRequests())
-				aligner.OnPostAnimation(static_cast<RE::Actor*>(self));
+			if (aligner.HasIKRequests()) {
+				// NG's compile-time base offsets can differ from the VR runtime layout.
+				if (auto* actor = skyrim_cast<RE::Actor*>(self))
+					aligner.OnPostAnimation(actor);
+			}
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 		static bool Install()
