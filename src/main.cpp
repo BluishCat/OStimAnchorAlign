@@ -133,8 +133,9 @@ namespace
 		static void thunk(RE::IPostAnimationChannelUpdateFunctor* self)
 		{
 			func(self);
-			if (auto* actor = skyrim_cast<RE::Actor*>(self))
-				OAA::Aligner::Get().OnPostAnimation(actor);
+			auto& aligner = OAA::Aligner::Get();
+			if (aligner.HasIKRequests())
+				aligner.OnPostAnimation(static_cast<RE::Actor*>(self));
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 		static bool Install()

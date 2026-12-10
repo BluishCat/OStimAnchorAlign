@@ -1083,6 +1083,10 @@ namespace OAA
 
 	void Aligner::OnPostAnimation(RE::Actor* actor)
 	{
+		_postCalls.fetch_add(1, std::memory_order_relaxed);
+		// Sample before _ikLock: waiting for the main pass must not hide an overlap.
+		if (_updateActive.load())
+			_postOverlap.fetch_add(1, std::memory_order_relaxed);
 		if (!actor || actor->IsPlayerRef() || IsPaused() || _gamePaused || _vrReapply.load() == 0 || _ikCount.load() == 0)
 			return;
 		static thread_local bool inside = false;
@@ -1113,8 +1117,19 @@ namespace OAA
 			npc->Update(ud);
 		}
 		e.request.prev = e.spread;
+		std::string failInfo;
 		const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand,
-			nullptr, e.request.share > 0.0f ? &e.request : nullptr);
+			e.failLogged ? nullptr : &failInfo, e.request.share > 0.0f ? &e.request : nullptr);
+		(r.applied ? _postApplied : _postFailed).fetch_add(1, std::memory_order_relaxed);
+		if (r.applied && !e.logged) {
+			e.logged = true;
+			logger::info("leg IK applied for the first time (actor {:08X}, foot error {:.2f}, post-animation)", actor->GetFormID(), r.footError);
+		}
+		if (!r.applied && !e.failLogged) {
+			e.failLogged = true;
+			logger::warn("leg IK could not use the leg bones of actor {:08X}: {} (post-animation)", actor->GetFormID(),
+				failInfo.empty() ? "too short / degenerate"s : failInfo);
+		}
 		e.request.follow = 0.0f;  // repeated callbacks keep the spread from the latest frame's solve
 		e.applied = r.applied;
 		e.poseStored = true;
@@ -1561,6 +1576,12 @@ namespace OAA
 
 	void Aligner::Update(float a_delta)
 	{
+		struct UpdateGuard
+		{
+			std::atomic<bool>& active;
+			explicit UpdateGuard(std::atomic<bool>& a_active) : active(a_active) { active.store(true); }
+			~UpdateGuard() { active.store(false); }
+		} guard{ _updateActive };
 		const float dt = std::clamp(a_delta, 0.0f, 0.1f);
 
 		static bool firstCall = true;
@@ -1597,7 +1618,15 @@ namespace OAA
 					std::chrono::duration<float>(now - lastBeat).count(), _threads.size(), _animCalls.exchange(0),
 					_pausedFrames ? std::format(", game paused for {} frames (stage clock stopped)", _pausedFrames) : ""s);
 				_pausedFrames = 0;
-
+			}
+			if (REL::Module::IsVR()) {
+				const auto calls = _postCalls.exchange(0);
+				const auto applied = _postApplied.exchange(0);
+				const auto failed = _postFailed.exchange(0);
+				const auto overlap = _postOverlap.exchange(0);
+				if (!_threads.empty() || calls || applied || failed || overlap)
+					logger::info("VR post-animation: {} callbacks / {} applied / {} failed / {} overlap in the last {:.1f}s", calls, applied, failed, overlap,
+						std::chrono::duration<float>(now - lastBeat).count());
 			}
 			frames = 0;
 			lastBeat = now;

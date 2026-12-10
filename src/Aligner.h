@@ -71,6 +71,7 @@ namespace OAA
 		// after an actor's animation update: bend the legs of actors we lowered
 		void OnActorAnimated(RE::Actor* a_actor);
 		void OnPostAnimation(RE::Actor* a_actor);
+		bool HasIKRequests() const { return _ikCount.load(std::memory_order_relaxed) != 0; }
 
 		// hotkey pause: while paused every correction fades out and the skeleton is left untouched
 		bool TogglePause() { return _paused = !_paused; }
@@ -301,6 +302,8 @@ namespace OAA
 			float footError = 0.0f;
 			float spread = 0.0f;   // outward foot shift of the last solve (re-bent with the same value)
 			LegIK::Spread request;
+			bool logged = false;
+			bool failLogged = false;
 			bool poseStored = false;
 			RE::NiPointer<RE::NiAVObject> poseRoot;
 			std::array<RE::NiPointer<RE::NiAVObject>, 6> bones;
@@ -313,6 +316,8 @@ namespace OAA
 		std::unordered_map<RE::FormID, IKEntry> _ik;
 		std::atomic<size_t> _ikCount{ 0 };
 		std::atomic<uint32_t> _animCalls{ 0 };
+		std::atomic<bool> _updateActive{ false };
+		std::atomic<uint32_t> _postCalls{ 0 }, _postApplied{ 0 }, _postFailed{ 0 }, _postOverlap{ 0 };
 		std::atomic<bool> _gamePaused{ false };     // also read by the animation callback
 		uint32_t _pausedFrames = 0;
 		std::atomic<int> _vrReapply{ 0 };  // [VR] iLegIKReapply in effect (read by the post-animation callback)
