@@ -94,6 +94,7 @@ namespace OAA
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
 		bool verbose = false;
 		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage
+		bool vrMovePlayer = false;  // opt in to VRIK locked-body alignment
 		// VR needs a usable post-animation callback; otherwise lowering actors would sink their feet.
 		bool vrLegIK = false;  // remains opt-in
 		int vrLegIKReapply = 1;  // legacy INI key: 1 = post-animation IK, 0 = off

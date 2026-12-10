@@ -292,8 +292,12 @@ namespace
 		case SKSE::MessagingInterface::kPreLoadGame:
 			OAA::SexLab::Reset();
 			if (g_connected) {
-				// 3D is rebuilt on load; just forget everything
-				SKSE::GetTaskInterface()->AddTask([]() { OAA::Aligner::Get().RestoreAll(); });
+				// Withdraw owned offsets before updating the loaded scene.
+				if (REL::Module::IsVR()) {
+					OAA::Aligner::Get().RequestRestoreAll();
+				} else {
+					SKSE::GetTaskInterface()->AddTask([]() { OAA::Aligner::Get().RestoreAll(); });
+				}
 			}
 			break;
 		default:

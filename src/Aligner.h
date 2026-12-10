@@ -4,6 +4,7 @@
 #include "NSTBridge.h"
 #include "Settings.h"
 #include "LegIK.h"
+#include "VRPlayerPlacement.h"
 
 namespace OAA
 {
@@ -67,6 +68,7 @@ namespace OAA
 
 		// main thread: drop every offset (used when the plugin gets disabled entirely)
 		void RestoreAll();
+		void RequestRestoreAll() { _restoreRequested.store(true); }
 
 		// after an actor's animation update: bend the legs of actors we lowered
 		void OnActorAnimated(RE::Actor* a_actor);
@@ -136,6 +138,9 @@ namespace OAA
 			RE::FormID formID = 0;
 			RE::NiPointer<RE::NiAVObject> npcNode;
 			std::unordered_map<std::string, RE::NiPointer<RE::NiAVObject>> boneCache;
+			VRPlayerPlacement vrPlacement;
+			bool placeVR = false;
+			bool vrPinned = false;
 			bool written = false;
 			RE::NiPoint3 appliedLocal{};  // our share of npcNode->local.translate
 			RE::NiPoint3 lastWritten{};   // full local.translate we wrote last time
@@ -163,7 +168,7 @@ namespace OAA
 			// skeleton scale relative to the height the animation expects: the part to correct
 			float RefRatio() const { return height / sceneScale; }
 			bool isPlayer = false;
-			bool vrPlayer = false;        // the player in Skyrim VR: never moved, measured from the visible skeleton
+			bool vrPlayer = false;        // the player in Skyrim VR: measured from the visible skeleton
 			RE::NiPoint3 base{};          // world base of the actor: its 3D root, or "NPC Root" for the VR player
 			bool creature = false;        // non-human skeleton/race: never moved, the reference of the scene
 			std::string race;             // race editor ID (log)
@@ -249,6 +254,7 @@ namespace OAA
 			float timer = 0.0f;
 			uint32_t samples = 0;
 			bool sampleLogged = false;
+			bool vrPlacementReset = false;
 			float verboseTimer = 0.0f;
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
@@ -324,6 +330,7 @@ namespace OAA
 		std::atomic<bool> _paused{ false };
 		bool _ikLogged = false;
 
+		std::atomic<bool> _restoreRequested{ false };
 		std::mutex _lock;
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
