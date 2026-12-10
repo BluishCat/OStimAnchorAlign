@@ -16,6 +16,8 @@ namespace OAA
 			int32_t actor = -1;
 			int32_t target = -1;
 			int32_t group = -1;  // >= 0: candidate; only the nearest rule of each group is used
+			bool body = true;    // used for an anchors.json "actions" rule (body offset)
+			bool hand = true;    // used for a "handActions" rule (arm IK)
 		};
 
 		int32_t threadID = -1;

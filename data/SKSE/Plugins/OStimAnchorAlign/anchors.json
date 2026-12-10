@@ -76,6 +76,7 @@
     "breastsmothering": { "actor": "chest", "target": "head", "weight": 0.6 },
     "buttsmothering": { "actor": "pelvis", "target": "head", "weight": 0.6 },
     "boobjob": { "actor": "chest", "target": "penis", "weight": 0.8 },
+    "handjob": { "actor": "chest", "target": "penis", "weight": 0.6 },
     "buttjob": { "actor": "pelvis", "target": "penis", "weight": 0.8 },
     "grindingpenis": { "actor": "pelvis", "target": "penis", "weight": 0.8 },
     "thighjob": { "actor": "thigh", "target": "penis", "weight": 0.6 },

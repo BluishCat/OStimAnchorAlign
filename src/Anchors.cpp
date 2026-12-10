@@ -46,6 +46,9 @@ namespace OAA
 			add({ "breastsmothering" }, "chest", "head", 0.6f);
 			add({ "buttsmothering" }, "pelvis", "head", 0.6f);
 			add({ "boobjob" }, "chest", "penis", 0.8f);
+			// also a hand action (arm IK); the body rule keeps the partner's chest at the penis's height,
+			// so a large height gap is not left to the arms alone (hands floating up to a tall partner)
+			add({ "handjob" }, "chest", "penis", 0.6f);
 			add({ "buttjob", "grindingpenis" }, "pelvis", "penis", 0.8f);
 			add({ "thighjob" }, "thigh", "penis", 0.6f);
 			add({ "footjob" }, "foot", "penis", 0.5f);

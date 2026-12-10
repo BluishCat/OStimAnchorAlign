@@ -12,7 +12,8 @@ action metadata:
 | vaginal / anal sex | penis ↔ vagina / pelvis |
 | kissing | face ↔ face |
 | blowjob, cunnilingus, rimjob | face ↔ groin |
-| boobjob, buttjob, thighjob, handjob, footjob | the body part ↔ penis |
+| boobjob, buttjob, thighjob, footjob | the body part ↔ penis |
+| handjob | chest ↔ penis, plus arm IK for the hand |
 | … | see `SKSE/Plugins/OStimAnchorAlign/anchors.json` |
 
 ## How it works
@@ -143,6 +144,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.12.3**: handjob also lowers the taller partner (body rule chest ↔ penis, weight 0.6, next to the arm IK): with a large height gap the arms alone had to reach up to the penis, so the hands floated far above the kneeling actor (~27 units with a 1.44 partner). Reported by maxwell9999999999999.
 - **0.12.2**: wider stance: a lowered standing actor also spreads its feet outward instead of only bending the knees (`[LegIK] fSpreadShare` 0.4, `fSpreadMaxAngle` 20, `fSpreadMinDrop` 2; menu: Leg IK > Spread the feet). Keeps clear of the partners' feet and calves; off when one foot is lifted.
 - **0.12.1**: a standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up, feet kept flat (`[LegIK] fStandRiseMax` 15, 0 = off; menu: Leg IK > Max rise toward a partner who can't move): a shorter actor squatting over a lying partner (cowgirl, e.g. Billyy Crab Under) sank into the hips because neither actor could go up. Reported by JayJeffJackson. The test scene button retries with the actors swapped when OStim refuses the order, and checks the scene id first (OStim crashed on an unknown id). Also: SexLab scenes with a tag in `[SexLab] sSkipHeightTags` (default `petite`; comma separated, empty = off) get no height alignment: Petite animations are made for the height difference already, and correcting it again put the taller actor far too low. Per scene, so other scenes running at the same time keep being aligned. Suggested by MalicoVuckovic.
 - **0.12.0**: tiptoe: in a kiss between two standing actors the shorter one rises on tiptoe (knees straighten, heels come up, balls of the feet stay on the floor) and the taller one bends less (`[LegIK] fTiptoeMax` 8, `fTiptoeShare` 0.35; menu: Leg IK > Kiss: max tiptoe / shorter actor's share). How far is limited by what the legs and feet can carry (about 4 for a 0.82 partner of a 1.03 actor). Touching hands follow the partner when you move an actor with OStim's alignment menu (Y) or SexLab's position adjust, instead of letting go (`[ArmIK] bFollowManualMove`, menu: "Hands follow manual alignment"). OStim: the move is measured against the scene's own actor offsets, so saved alignments re-applied on a later visit count too; SexLab: moves made during the stage. Beyond `fMaxShift` the hand lets go as before.

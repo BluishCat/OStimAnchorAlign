@@ -288,12 +288,13 @@ namespace OAA
 									const bool symmetric = r->second.actorAnchor == r->second.targetAnchor;
 									if ((!symmetric || a == i) && Fits(r->second.actorAnchor, gender(a)) && Fits(r->second.targetAnchor, gender(b)) &&
 										seen.emplace(a, b, id).second) {
-										a_out.push_back({ id, a, b, gid });
+										a_out.push_back({ id, a, b, gid, true, false });
 									}
 								}
+								// an action can be both (handjob: body rule + arm IK); the hand entry is kept apart
 								if (const auto h = a_anchors.handActions.find(id); a_hands && h != a_anchors.handActions.end()) {
-									if (Fits(h->second, gender(b)) && seen.emplace(a, b, id).second) {
-										a_out.push_back({ id, a, b, -1 });
+									if (Fits(h->second, gender(b)) && seen.emplace(a, b, id + "#hand").second) {
+										a_out.push_back({ id, a, b, -1, false, true });
 									}
 								}
 							}
@@ -341,13 +342,13 @@ namespace OAA
 						for (const auto& id : rule.actions) {
 							if (const auto r = a_anchors.actions.find(id); r != a_anchors.actions.end()) {
 								if (Fits(r->second.actorAnchor, gender(a)) && Fits(r->second.targetAnchor, gender(b)) && seen.emplace(a, b, id).second) {
-									a_out.push_back({ id, a, b, gid });
+									a_out.push_back({ id, a, b, gid, true, false });
 									any = true;
 								}
 							}
 							if (const auto h = a_anchors.handActions.find(id); a_hands && h != a_anchors.handActions.end()) {
-								if (Fits(h->second, gender(b)) && seen.emplace(a, b, id).second) {
-									a_out.push_back({ id, a, b, -1 });
+								if (Fits(h->second, gender(b)) && seen.emplace(a, b, id + "#hand").second) {
+									a_out.push_back({ id, a, b, -1, false, true });
 									any = true;
 								}
 							}
@@ -488,6 +489,9 @@ namespace OAA
 		const auto count = static_cast<int32_t>(state.actors.size());
 		std::string summary;
 		for (const auto& act : actions) {
+			if (!act.body) {
+				continue;
+			}
 			const auto it = _anchors.actions.find(act.id);
 			if (it == _anchors.actions.end()) {
 				continue;
@@ -511,6 +515,9 @@ namespace OAA
 		state.handRules.clear();
 		std::string handSummary;
 		for (const auto& act : actions) {
+			if (!act.hand) {
+				continue;
+			}
 			const auto it = _anchors.handActions.find(act.id);
 			if (it == _anchors.handActions.end()) {
 				continue;
