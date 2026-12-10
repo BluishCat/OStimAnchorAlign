@@ -254,7 +254,6 @@ namespace OAA
 			float timer = 0.0f;
 			uint32_t samples = 0;
 			bool sampleLogged = false;
-			bool vrPlacementReset = false;
 			float verboseTimer = 0.0f;
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;

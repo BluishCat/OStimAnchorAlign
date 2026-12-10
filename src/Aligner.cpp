@@ -538,7 +538,7 @@ namespace OAA
 		state.timer = 0.0f;
 		state.samples = 0;
 		state.sampleLogged = false;
-		state.vrPlacementReset = true;
+		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
 			a.groundedLatch = false;
@@ -1776,15 +1776,6 @@ namespace OAA
 		if (n == 0) {
 			a_state.failReason = "no actors";
 			return false;
-		}
-		if (a_state.vrPlacementReset) {
-			a_state.vrPlacementReset = false;
-			for (auto& a : a_state.actors) {
-				if (a.vrPlacement.Offset().SqrLength() > 0.0f) {
-					a.vrPlacement.Release();
-					a.currentWorld = {};
-				}
-			}
 		}
 
 		// NSFW Scene Tilt: inside its tilted stage we solve in stage space and NST owns the NPC node
