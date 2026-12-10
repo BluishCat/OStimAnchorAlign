@@ -35,12 +35,19 @@ namespace OAA
 		}
 
 		static bool Finite(const RE::NiPoint3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
-		static bool Near(const RE::NiPoint3& a, const RE::NiPoint3& b) { return (a - b).SqrLength() < 1e-6f; }
-		static void Write(Interface* api, const RE::NiPoint3& p)
+		static bool Same(float a, float b) { return std::fabs(a - b) < 1e-4f; }
+		static void Write(Interface* api, const RE::NiPoint3& current, const RE::NiPoint3& target)
 		{
-			api->setSettingDouble("lockPositionX", p.x);
-			api->setSettingDouble("lockPositionY", p.y);
-			api->setSettingDouble("lockPositionZ", p.z);
+			if (std::isfinite(target.x) && !Same(current.x, target.x)) api->setSettingDouble("lockPositionX", target.x);
+			if (std::isfinite(target.y) && !Same(current.y, target.y)) api->setSettingDouble("lockPositionY", target.y);
+			if (std::isfinite(target.z) && !Same(current.z, target.z)) api->setSettingDouble("lockPositionZ", target.z);
+		}
+
+		RE::NiPoint3 Baseline(const RE::NiPoint3& current) const
+		{
+			return { _owned && Same(current.x, _written.x) ? _base.x : current.x,
+				_owned && Same(current.y, _written.y) ? _base.y : current.y,
+				_owned && Same(current.z, _written.z) ? _base.z : current.z };
 		}
 
 		RE::NiPoint3 _base{}, _written{}, _offset{};
@@ -68,15 +75,14 @@ namespace OAA
 				return false;
 			}
 			// A framework rewrite is a new baseline, not another copy of our correction.
-			const auto base = _owned && Near(current, _written) ? _base : current;
+			const auto base = Baseline(current);
 			const auto desired = offset.SqrLength() >= 1e-4f ? offset : RE::NiPoint3{};
 			const auto target = base + desired;
 			if (!Finite(target)) {
 				Release();
 				return false;
 			}
-			if (!Near(current, target))
-				Write(api, target);
+			Write(api, current, target);
 			_base = base;
 			_written = target;
 			_offset = desired;
@@ -88,9 +94,11 @@ namespace OAA
 		{
 			if (_owned) {
 				auto* api = Get();
-				// Never overwrite a placement or settings restore made by the framework.
-				if (api && Near(Read(api), _written))
-					Write(api, _base);
+				// Preserve externally rewritten axes while withdrawing our remaining axes.
+				if (api) {
+					const auto current = Read(api);
+					Write(api, current, Baseline(current));
+				}
 			}
 			_owned = false;
 			_offset = {};

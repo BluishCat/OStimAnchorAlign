@@ -1818,7 +1818,7 @@ namespace OAA
 				a_state.failReason = std::format("actor {} handle invalid", ai);
 				return false;
 			}
-			if (cfg.vrMovePlayer && a.isPlayer && REL::Module::IsVR() && actor->IsDead()) {
+			if (cfg.vrMovePlayer && REL::Module::IsVR() && actor->IsPlayerRef() && actor->IsDead()) {
 				a_state.failReason = "VR player died";
 				return false;
 			}
@@ -1856,9 +1856,17 @@ namespace OAA
 			// VR: the player's 3D root follows the headset (room-scale) while the body (VRIK) is
 			// drawn where the skeleton root is, so that is the player's base.
 			a.vrPlayer = a.isPlayer && REL::Module::IsVR();
+			const bool wasPlacedVR = a.placeVR;
 			a.placeVR = a.vrPlayer && cfg.vrMovePlayer && cfg.moveMode != MoveMode::kNPCsOnly && npcRoot &&
 				!stage.ready && VRPlayerPlacement::Available();
 			a.vrPinned = a.vrPlayer && !a.placeVR;
+			if (wasPlacedVR != a.placeVR) {
+				a_state.timer = 0.0f;
+				a_state.samples = 0;
+				a_state.sampleLogged = false;
+				for (auto& participant : a_state.actors)
+					participant.sampleSum = {};
+			}
 			if (!a.placeVR && a.vrPlacement.Offset().SqrLength() > 0.0f) {
 				a.vrPlacement.Release();
 				a.currentWorld = {};
@@ -2588,6 +2596,8 @@ namespace OAA
 			}
 
 			a.currentWorld += (target - a.currentWorld) * alpha;
+			if (a.vrPinned)
+				a.currentWorld = {};
 			if (!LegIK::Finite(a.currentWorld) || !std::isfinite(a.restoreLocal)) {
 				// never write NaN/inf into the skeleton: it makes the whole body vanish
 				if (!a.nanLogged) {
