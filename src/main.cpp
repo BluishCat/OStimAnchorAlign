@@ -289,6 +289,10 @@ namespace
 			OAA::Environment::LogStartup();
 			OAA::Environment::LogSettingsIfChanged(OAA::Settings::Load());
 			break;
+		case SKSE::MessagingInterface::kPostLoadGame:
+			if (g_connected && REL::Module::IsVR() && OAA::Settings::Load().vrMovePlayer)
+				OAA::Aligner::Get().RequestVRReadback();
+			break;
 		case SKSE::MessagingInterface::kNewGame:
 			if (g_connected && REL::Module::IsVR()) {
 				OAA::SexLab::Reset();

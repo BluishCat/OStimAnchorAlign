@@ -69,6 +69,7 @@ namespace OAA
 		// main thread: drop every offset (used when the plugin gets disabled entirely)
 		void RestoreAll();
 		void RequestRestoreAll() { _restoreRequested.store(true); }
+		void RequestVRReadback() { _vrReadRequested.store(true); }
 
 		// after an actor's animation update: bend the legs of actors we lowered
 		void OnActorAnimated(RE::Actor* a_actor);
@@ -139,6 +140,7 @@ namespace OAA
 			RE::NiPointer<RE::NiAVObject> npcNode;
 			std::unordered_map<std::string, RE::NiPointer<RE::NiAVObject>> boneCache;
 			VRPlayerPlacement vrPlacement;
+			uint32_t vrStatusLogged = 0;
 			bool placeVR = false;
 			bool vrPinned = false;
 			bool written = false;
@@ -254,6 +256,7 @@ namespace OAA
 			float timer = 0.0f;
 			uint32_t samples = 0;
 			bool sampleLogged = false;
+			bool vrPlacementLogged = false;
 			float verboseTimer = 0.0f;
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
@@ -329,7 +332,7 @@ namespace OAA
 		std::atomic<bool> _paused{ false };
 		bool _ikLogged = false;
 
-		std::atomic<bool> _restoreRequested{ false };
+		std::atomic<bool> _restoreRequested{ false }, _vrReadRequested{ false };
 		std::mutex _lock;
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;

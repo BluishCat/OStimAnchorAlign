@@ -538,6 +538,7 @@ namespace OAA
 		state.timer = 0.0f;
 		state.samples = 0;
 		state.sampleLogged = false;
+		state.vrPlacementLogged = false;
 		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
@@ -1588,6 +1589,8 @@ namespace OAA
 		if (_restoreRequested.exchange(false)) {
 			RestoreAll();
 		}
+		if (_vrReadRequested.exchange(false))
+			VRPlayerPlacement::LogCurrent("post-load");
 		const float dt = std::clamp(a_delta, 0.0f, 0.1f);
 
 		static bool firstCall = true;
@@ -1848,8 +1851,19 @@ namespace OAA
 			// drawn where the skeleton root is, so that is the player's base.
 			a.vrPlayer = a.isPlayer && REL::Module::IsVR();
 			const bool wasPlacedVR = a.placeVR;
-			a.placeVR = a.vrPlayer && cfg.vrMovePlayer && cfg.moveMode != MoveMode::kNPCsOnly && npcRoot &&
-				!stage.ready && VRPlayerPlacement::Available();
+			if (a.vrPlayer && cfg.vrMovePlayer) {
+				using Status = VRPlayerPlacement::Status;
+				const auto status = cfg.moveMode == MoveMode::kNPCsOnly ? Status::kNPCsOnly : !npcRoot ? Status::kMissingRoot :
+					stage.ready ? Status::kNSTStage : VRPlayerPlacement::Check();
+				a.placeVR = status == Status::kReady;
+				const auto bit = 1u << static_cast<unsigned>(status);
+				if (!(a.vrStatusLogged & bit)) {
+					a.vrStatusLogged |= bit;
+					logger::info("thread {} VR player placement: {} (VRIK build {})", a_state.threadID, VRPlayerPlacement::Reason(status), VRPlayerPlacement::Build());
+				}
+			} else {
+				a.placeVR = false;
+			}
 			a.vrPinned = a.vrPlayer && !a.placeVR;
 			if (wasPlacedVR != a.placeVR) {
 				a_state.timer = 0.0f;
@@ -2624,7 +2638,7 @@ namespace OAA
 			if (a.placeVR) {
 				if (a.written)
 					Restore(a);
-				if (!a.vrPlacement.Apply(nothing ? RE::NiPoint3{} : a.offsetWorld))
+				if (!a.vrPlacement.Apply(nothing ? RE::NiPoint3{} : a.offsetWorld, a_state.threadID))
 					a.currentWorld = {};
 			} else if (stage.ready) {
 				// NST owns the node: hand it our absolute share (zero releases it); never write it ourselves
@@ -2848,6 +2862,18 @@ namespace OAA
 		UpdateNecks(a_state, a_delta);
 		UpdateManualMoves(a_state);
 		UpdateArms(a_state, a_delta);
+
+		if (!a_state.vrPlacementLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
+			a_state.vrPlacementLogged = true;
+			for (const auto& a : a_state.actors) {
+				if (a.placeVR) {
+					a.vrPlacement.Log("settled");
+					const auto actor = a.handle.get();
+					logger::info("thread {} node '{}': VRIK world correction={} actorHeading(rad)={:.3f} skeletonBase={}",
+						a_state.threadID, a_state.nodeID, Fmt(a.offsetWorld), actor ? actor->GetAngleZ() : 0.0f, Fmt(a.base));
+				}
+			}
+		}
 
 		if (cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
 			a_state.sampleLogged = true;
