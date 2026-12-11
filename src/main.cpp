@@ -289,11 +289,25 @@ namespace
 			OAA::Environment::LogStartup();
 			OAA::Environment::LogSettingsIfChanged(OAA::Settings::Load());
 			break;
+		case SKSE::MessagingInterface::kPostLoadGame:
+			if (g_connected && REL::Module::IsVR() && OAA::Settings::Load().vrMovePlayer)
+				OAA::Aligner::Get().RequestVRReadback();
+			break;
+		case SKSE::MessagingInterface::kNewGame:
+			if (g_connected && REL::Module::IsVR()) {
+				OAA::SexLab::Reset();
+				OAA::Aligner::Get().RequestRestoreAll();
+			}
+			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			OAA::SexLab::Reset();
 			if (g_connected) {
-				// 3D is rebuilt on load; just forget everything
-				SKSE::GetTaskInterface()->AddTask([]() { OAA::Aligner::Get().RestoreAll(); });
+				// Withdraw owned offsets before updating the loaded scene.
+				if (REL::Module::IsVR()) {
+					OAA::Aligner::Get().RequestRestoreAll();
+				} else {
+					SKSE::GetTaskInterface()->AddTask([]() { OAA::Aligner::Get().RestoreAll(); });
+				}
 			}
 			break;
 		default:

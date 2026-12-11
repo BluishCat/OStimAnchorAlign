@@ -3,6 +3,7 @@
 
 #include "LegIK.h"
 #include "NSTBridge.h"
+#include "OStimBridge.h"
 #include "PPABridge.h"
 #include "SceneScales.h"
 
@@ -538,6 +539,8 @@ namespace OAA
 		state.timer = 0.0f;
 		state.samples = 0;
 		state.sampleLogged = false;
+		state.vrPlacementLogged = false;
+		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
 			a.groundedLatch = false;
@@ -1036,6 +1039,7 @@ namespace OAA
 
 	void Aligner::Restore(ActorState& a_actor)
 	{
+		a_actor.vrPlacement.Release();
 		ClearIK(a_actor.formID);
 		for (auto& arm : a_actor.arms) {
 			ReleaseArm(arm);
@@ -1623,6 +1627,11 @@ namespace OAA
 			explicit UpdateGuard(std::atomic<bool>& a_active) : active(a_active) { active.store(true); }
 			~UpdateGuard() { active.store(false); }
 		} guard{ _updateActive };
+		if (_restoreRequested.exchange(false)) {
+			RestoreAll();
+		}
+		if (_vrReadRequested.exchange(false))
+			VRPlayerPlacement::LogCurrent("post-load");
 		const float dt = std::clamp(a_delta, 0.0f, 0.1f);
 
 		static bool firstCall = true;
@@ -1697,6 +1706,14 @@ namespace OAA
 
 		for (auto& [id, state] : _threads) {
 			const int ok = UpdateThread(state, dt) ? 1 : 0;
+			if (!ok) {
+				for (auto& a : state.actors) {
+					if (a.vrPlacement.Offset().SqrLength() > 0.0f) {
+						a.vrPlacement.Release();
+						a.currentWorld = {};
+					}
+				}
+			}
 			if (ok != state.lastOk) {
 				state.lastOk = ok;
 				if (!ok) {
@@ -1797,6 +1814,10 @@ namespace OAA
 	{
 		const auto& cfg = a_state.settings;
 		const bool on = cfg.enabled && !IsPaused();
+		if (REL::Module::IsVR() && cfg.vrMovePlayer && a_state.threadID < 1000 && !Bridge::IsThreadRunning(a_state.threadID)) {
+			a_state.failReason = "OStim thread ended";
+			return false;
+		}
 		const auto n = a_state.actors.size();
 		if (n == 0) {
 			a_state.failReason = "no actors";
@@ -1834,6 +1855,10 @@ namespace OAA
 				a_state.failReason = std::format("actor {} handle invalid", ai);
 				return false;
 			}
+			if (cfg.vrMovePlayer && REL::Module::IsVR() && actor->IsPlayerRef() && actor->IsDead()) {
+				a_state.failReason = "VR player died";
+				return false;
+			}
 			const auto root = actor->Get3D(false);
 			if (!root) {
 				a_state.failReason = std::format("actor {} has no 3D", ai);
@@ -1847,6 +1872,7 @@ namespace OAA
 			const bool fresh = npc != a.npcNode.get();
 			if (fresh) {
 				// 3D was (re)loaded: start from scratch on the new skeleton
+				a.vrPlacement.Release();
 				a.npcNode.reset(npc);
 				a.boneCache.clear();
 				a.targetCache.clear();
@@ -1865,11 +1891,38 @@ namespace OAA
 			a.formID = actor->GetFormID();
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
 			// VR: the player's 3D root follows the headset (room-scale) while the body (VRIK) is
-			// drawn where the skeleton root is, so that is the player's base; the player is never moved
+			// drawn where the skeleton root is, so that is the player's base.
 			a.vrPlayer = a.isPlayer && REL::Module::IsVR();
-			a.base = (a.vrPlayer && npcRoot) ? npcRoot->world.translate : root->world.translate;
+			const bool wasPlacedVR = a.placeVR;
+			if (a.vrPlayer && cfg.vrMovePlayer) {
+				using Status = VRPlayerPlacement::Status;
+				const auto status = cfg.moveMode == MoveMode::kNPCsOnly ? Status::kNPCsOnly : !npcRoot ? Status::kMissingRoot :
+					stage.ready ? Status::kNSTStage : VRPlayerPlacement::Check();
+				a.placeVR = status == Status::kReady;
+				const auto bit = 1u << static_cast<unsigned>(status);
+				if (!(a.vrStatusLogged & bit)) {
+					a.vrStatusLogged |= bit;
+					logger::info("thread {} VR player placement: {} (VRIK build {})", a_state.threadID, VRPlayerPlacement::Reason(status), VRPlayerPlacement::Build());
+				}
+			} else {
+				a.placeVR = false;
+			}
+			a.vrPinned = a.vrPlayer && !a.placeVR;
+			if (wasPlacedVR != a.placeVR) {
+				a_state.timer = 0.0f;
+				a_state.samples = 0;
+				a_state.sampleLogged = false;
+				for (auto& participant : a_state.actors)
+					participant.sampleSum = {};
+			}
+			if (!a.placeVR && a.vrPlacement.Offset().SqrLength() > 0.0f) {
+				a.vrPlacement.Release();
+				a.currentWorld = {};
+			}
+			const auto vrOffset = a.vrPlacement.Offset();
+			a.base = (a.vrPlayer && npcRoot) ? npcRoot->world.translate - vrOffset : root->world.translate;
 			if (fresh && a.vrPlayer) {
-				logger::info("thread {} actor {:08X}: VR player, kept in place and measured from '{}' (3D root offset {})", a_state.threadID, a.formID,
+				logger::info("thread {} actor {:08X}: VR player, measured from '{}' (3D root offset {})", a_state.threadID, a.formID,
 					npcRoot ? "NPC Root [Root]" : "3D root", Fmt(a.base - root->world.translate));
 			}
 			a.height = npcRoot ? npcRoot->world.scale : npc->world.scale;
@@ -1897,7 +1950,7 @@ namespace OAA
 				}
 			}
 			// effect of what we wrote last frame (the bones we read were posed with it), in solve space
-			a.prevWorld = stage.VecToStage((a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale);
+			a.prevWorld = stage.VecToStage((a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale + vrOffset);
 			if (a.creature) {
 				// the creature is the reference of the scene: never moved, no heels, no IK
 				a.heelWorld = {};
@@ -2298,7 +2351,7 @@ namespace OAA
 		const auto humans = std::ranges::count_if(a_state.actors, [](const ActorState& s) { return !s.creature; });
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature || a.vrPlayer) {
+			if (a.creature || a.vrPinned) {
 				mobH[i] = mobBase[i] = mobZ[i] = 0.0f;
 				continue;
 			}
@@ -2368,19 +2421,18 @@ namespace OAA
 			const bool kneelLift = cfg.LegIKOn() && cfg.kneelLift;
 			auto isKneeler = [&](size_t i) { return kneelLift && a_state.actors[i].kneeling; };
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
-			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPlayer ? 0.0f : a_state.actors[i].lift; };
+			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
-				if (a_state.actors[i].lying || a_state.actors[i].creature || a_state.actors[i].vrPlayer) {
+				if (a_state.actors[i].lying || a_state.actors[i].creature || a_state.actors[i].vrPinned) {
 					zFix[i] = rest(i);
 				}
 			}
 			for (auto& r : rels) {
 				const bool ga = a_state.actors[r.a].grounded, gb = a_state.actors[r.b].grounded;
-				// the lifted one takes it all, unless it can't move (VR player): then the grounded
-				// partner may still go down (knees bend; going up is clamped below)
-				if (cfg.LegIKOn() && ga && !gb && !a_state.actors[r.b].vrPlayer) {
+				// A pinned VR player leaves the vertical correction to the grounded partner.
+				if (cfg.LegIKOn() && ga && !gb && !a_state.actors[r.b].vrPinned) {
 					zFix[r.a] = rest(r.a);
-				} else if (cfg.LegIKOn() && gb && !ga && !a_state.actors[r.a].vrPlayer) {
+				} else if (cfg.LegIKOn() && gb && !ga && !a_state.actors[r.a].vrPinned) {
 					zFix[r.b] = rest(r.b);
 				}
 			}
@@ -2525,7 +2577,7 @@ namespace OAA
 		// the lift out of a surface also applies without any rule (nothing else moves the actor)
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature || a.vrPlayer || a.lift <= 0.0f) {
+			if (a.creature || a.vrPinned || a.lift <= 0.0f) {
 				continue;
 			}
 			if (a.lying) {
@@ -2592,6 +2644,8 @@ namespace OAA
 			}
 
 			a.currentWorld += (target - a.currentWorld) * alpha;
+			if (a.vrPinned)
+				a.currentWorld = {};
 			if (!LegIK::Finite(a.currentWorld) || !std::isfinite(a.restoreLocal)) {
 				// never write NaN/inf into the skeleton: it makes the whole body vanish
 				if (!a.nanLogged) {
@@ -2624,7 +2678,12 @@ namespace OAA
 			if (a.currentWorld.SqrLength() < 1e-4f) {
 				a.currentWorld = {};
 			}
-			if (stage.ready) {
+			if (a.placeVR) {
+				if (a.written)
+					Restore(a);
+				if (!a.vrPlacement.Apply(nothing ? RE::NiPoint3{} : a.offsetWorld, a_state.threadID))
+					a.currentWorld = {};
+			} else if (stage.ready) {
 				// NST owns the node: hand it our absolute share (zero releases it); never write it ourselves
 				const RE::NiPoint3 share = nothing ? RE::NiPoint3{} : writeLocal;
 				if (!LegIK::Finite(share)) {
@@ -2846,6 +2905,18 @@ namespace OAA
 		UpdateNecks(a_state, a_delta);
 		UpdateManualMoves(a_state);
 		UpdateArms(a_state, a_delta);
+
+		if (!a_state.vrPlacementLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
+			a_state.vrPlacementLogged = true;
+			for (const auto& a : a_state.actors) {
+				if (a.placeVR) {
+					a.vrPlacement.Log("settled");
+					const auto actor = a.handle.get();
+					logger::info("thread {} node '{}': VRIK world correction={} actorHeading(rad)={:.3f} skeletonBase={}",
+						a_state.threadID, a_state.nodeID, Fmt(a.offsetWorld), actor ? actor->GetAngleZ() : 0.0f, Fmt(a.base));
+				}
+			}
+		}
 
 		if (cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
 			a_state.sampleLogged = true;
