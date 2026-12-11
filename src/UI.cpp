@@ -540,8 +540,18 @@ namespace OAA::UI
 					if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
 						TestScene::Start(TestScene::Framework::kOStim, ostimScene);
 					}
+					SameLine();
+					if (Button(L("Warp to it (Papyrus)", "このシーンへワープ（Papyrus）", "testwarp").c_str()) && ostimScene[0]) {
+						TestScene::Warp(ostimScene, false);
+					}
+					SameLine();
+					if (Button(L("Warp and end at once", "ワープして即終了", "testwarpstop").c_str()) && ostimScene[0]) {
+						TestScene::Warp(ostimScene, true);
+					}
 					Help("Starts OStim directly at this scene id (the scene file name without .json), with the same partner as \"Start scene\". The male is put in the male slot.",
 						"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");
+					Help("Warp: changes the running player scene to this id through Papyrus OThread.WarpTo, the way other mods do. Warp and end at once: also calls OThread.Stop right after (stress test for scene changes and scene end overlapping). Wait ~15 s after \"Start this OStim scene\": until then the test keeps warping back to the start scene.",
+						"ワープ：実行中のプレイヤーのシーンを、他のMODと同じくPapyrusの OThread.WarpTo でこのIDに切り替えます。ワープして即終了：直後に OThread.Stop も呼びます（シーン切り替えと終了が重なる場合の負荷テスト）。「このOStimシーンで開始」の後は15秒ほど待ってください。それまではテストが開始シーンへ戻します。");
 				}
 				static std::string slAnim;  // picked SexLab animation (empty = random)
 				if (SexLab::IsConnected()) {

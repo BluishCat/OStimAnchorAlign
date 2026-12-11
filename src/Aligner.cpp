@@ -4,6 +4,7 @@
 #include "LegIK.h"
 #include "NSTBridge.h"
 #include "PPABridge.h"
+#include "SceneScales.h"
 
 namespace OAA
 {
@@ -561,6 +562,46 @@ namespace OAA
 					a.boneCache.erase("penis");  // look the penis anchor up again
 				}
 			}
+		}
+	}
+
+	void Aligner::QueueNodeChanged(SceneSnapshot a_snapshot, bool a_resolveSceneFiles)
+	{
+		QueuedEvent e;
+		e.resolveSceneFiles = a_resolveSceneFiles;
+		e.threadID = a_snapshot.threadID;
+		e.snapshot = std::move(a_snapshot);
+		std::scoped_lock lock(_eventLock);
+		_events.push_back(std::move(e));
+	}
+
+	void Aligner::QueueThreadStop(int32_t a_threadID)
+	{
+		QueuedEvent e;
+		e.stop = true;
+		e.threadID = a_threadID;
+		std::scoped_lock lock(_eventLock);
+		_events.push_back(std::move(e));
+	}
+
+	void Aligner::DrainEvents()
+	{
+		std::vector<QueuedEvent> events;
+		{
+			std::scoped_lock lock(_eventLock);
+			events.swap(_events);
+		}
+		// in arrival order, so a stop queued after a node change still wins
+		for (auto& e : events) {
+			if (e.stop) {
+				OnThreadStop(e.threadID);
+				continue;
+			}
+			if (e.resolveSceneFiles && !e.snapshot.nodeID.empty()) {
+				e.snapshot.sceneScales = SceneScales::Get(e.snapshot.nodeID);
+				e.snapshot.sceneLayout = SceneScales::GetLayout(e.snapshot.nodeID);
+			}
+			OnNodeChanged(std::move(e.snapshot));
 		}
 	}
 
@@ -1592,6 +1633,8 @@ namespace OAA
 		static uint32_t frames = 0;
 		static auto lastBeat = std::chrono::steady_clock::now();
 		++frames;
+
+		DrainEvents();  // before taking _lock: OnNodeChanged / OnThreadStop take it themselves
 
 		std::scoped_lock lock(_lock);
 

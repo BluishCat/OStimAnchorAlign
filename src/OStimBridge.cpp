@@ -55,8 +55,8 @@ namespace OAA::Bridge
 			if (auto node = a_thread->getCurrentNode()) {
 				if (auto id = node->getNodeID()) {
 					snap.nodeID = id;
-					snap.sceneScales = SceneScales::Get(snap.nodeID);
-					snap.sceneLayout = SceneScales::GetLayout(snap.nodeID);
+					// sceneScales / sceneLayout come from the scene file: read on the main thread
+					// (QueueNodeChanged), never inside OStim's listener loop
 				}
 				const uint32_t actionCount = node->getActionCount();
 				for (uint32_t i = 0; i < actionCount; ++i) {
@@ -79,6 +79,11 @@ namespace OAA::Bridge
 			return snap;
 		}
 
+		// OStim calls these while it iterates the thread's listener list, and for Papyrus WarpTo on a
+		// VM thread while the main thread keeps running. If the scene ends meanwhile, OStim deletes
+		// the thread under its own loop (std::bad_function_call in Thread::ChangeNode). So: copy what
+		// we need from the thread and return at once; file reads, settings and our lock wait for the
+		// main thread (Aligner::Update).
 		class NodeChangedListener : public OStim::ThreadEventListener
 		{
 		public:
@@ -88,7 +93,7 @@ namespace OAA::Bridge
 					return;
 				}
 				try {
-					Aligner::Get().OnNodeChanged(Snapshot(a_thread));
+					Aligner::Get().QueueNodeChanged(Snapshot(a_thread), true);
 				} catch (const std::exception& e) {
 					logger::error("node changed listener: {}", e.what());
 				}
@@ -101,7 +106,7 @@ namespace OAA::Bridge
 			void listen(OStim::Thread* a_thread) override
 			{
 				if (a_thread) {
-					Aligner::Get().OnThreadStop(a_thread->getThreadID());
+					Aligner::Get().QueueThreadStop(a_thread->getThreadID());
 				}
 			}
 		};

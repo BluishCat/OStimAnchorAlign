@@ -104,8 +104,10 @@ namespace OAA
 		int language = 0;               // menu language: 0 = auto (game language), 1 = English, 2 = Japanese, 3 = translation file
 		std::string languageFile;       // 3: file name (without .json) in SKSE/Plugins/OStimAnchorAlign/lang
 
-		// Re-reads Data/SKSE/Plugins/OStimAnchorAlign.ini. Cheap; called on every scene change.
+		// Data/SKSE/Plugins/OStimAnchorAlign.ini; called on every scene change. Cached: the file is
+		// read again only when its write time changes (manual edits and Save() are picked up).
 		static Settings Load();
+		static Settings ReadIni();  // always reads the file
 
 		// Writes every value back to the INI (comments and layout are kept).
 		void Save() const;

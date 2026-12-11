@@ -62,6 +62,13 @@ namespace OAA
 		void OnNodeChanged(SceneSnapshot a_snapshot);
 		void OnThreadStop(int32_t a_threadID);
 
+		// any thread, returns at once: for framework listeners that run inside the framework's
+		// own event loop (OStim calls node-changed listeners while it iterates its listener list,
+		// on a Papyrus VM thread for WarpTo). The work runs at the start of the next Update.
+		// a_resolveSceneFiles: fill sceneScales / sceneLayout from the OStim scene file there.
+		void QueueNodeChanged(SceneSnapshot a_snapshot, bool a_resolveSceneFiles);
+		void QueueThreadStop(int32_t a_threadID);
+
 		// main thread, once per frame
 		void Update(float a_delta);
 
@@ -325,6 +332,17 @@ namespace OAA
 		bool _ikLogged = false;
 
 		std::mutex _lock;
+
+		struct QueuedEvent
+		{
+			bool stop = false;
+			bool resolveSceneFiles = false;
+			int32_t threadID = -1;
+			SceneSnapshot snapshot;
+		};
+		std::mutex _eventLock;  // only guards _events, never held while working
+		std::vector<QueuedEvent> _events;
+		void DrainEvents();
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
 		Anchors _anchors;

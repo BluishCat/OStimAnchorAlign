@@ -293,6 +293,31 @@ namespace OAA::TestScene
 		});
 	}
 
+	void Warp(std::string a_scene, bool a_thenStop)
+	{
+		SKSE::GetTaskInterface()->AddTask([a_scene, a_thenStop]() {
+			constexpr int32_t kPlayerThread = 0;
+			if (a_scene.empty()) {
+				SetStatus("enter an OStim scene id to warp to");
+				return;
+			}
+			if (!Bridge::IsThreadRunning(kPlayerThread)) {
+				SetStatus("no OStim player scene is running (thread 0)");
+				return;
+			}
+			// an unknown id crashes OStim (see Start)
+			if (SceneScales::GetLayout(a_scene).empty()) {
+				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_scene));
+				return;
+			}
+			const bool warped = SexLab::CallPapyrusStatic("OThread", "WarpTo", RE::MakeFunctionArguments(int32_t(kPlayerThread), RE::BSFixedString(a_scene), false));
+			const bool stopped = a_thenStop && warped && SexLab::CallPapyrusStatic("OThread", "Stop", RE::MakeFunctionArguments(int32_t(kPlayerThread)));
+			logger::info("test scene: Papyrus OThread.WarpTo(0, '{}') {}{}", a_scene, warped ? "dispatched" : "failed",
+				a_thenStop ? (stopped ? ", OThread.Stop(0) dispatched right after" : ", OThread.Stop(0) failed") : "");
+			SetStatus(std::format("WarpTo '{}' {}{}", a_scene, warped ? "requested" : "failed (see log)", stopped ? " + scene end" : ""));
+		});
+	}
+
 	void StartOnFurniture()
 	{
 		SKSE::GetTaskInterface()->AddTask([]() {

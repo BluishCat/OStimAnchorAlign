@@ -29,6 +29,10 @@ namespace OAA::TestScene
 	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
 	// OStim scene with the partner on the furniture under the crosshair (else the nearest one)
 	void StartOnFurniture();
+	// player scene (thread 0): change to a_scene through Papyrus OThread.WarpTo, the path other
+	// mods use (OStim runs ChangeNode on a Papyrus VM thread); a_thenStop: OThread.Stop right
+	// after, so the scene ends while the warp is running (race test)
+	void Warp(std::string a_scene, bool a_thenStop);
 	// reads the SexLab animations for the picker (P+: the scenes that fit the player and the
 	// partner Start would use); SexLab::Animations() has them a few frames later
 	void LoadSexLabAnimations();

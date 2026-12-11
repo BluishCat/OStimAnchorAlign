@@ -44,7 +44,31 @@ namespace OAA
 		}
 	}
 
+	namespace
+	{
+		std::mutex g_cacheLock;
+		bool g_cached = false;
+		std::filesystem::file_time_type g_cachedTime{};
+		Settings g_cache;
+	}
+
 	Settings Settings::Load()
+	{
+		// ~100 GetPrivateProfileString calls, each opening the file (slower under MO2's VFS):
+		// only read again when the file changed
+		std::error_code ec;
+		const auto time = std::filesystem::last_write_time(std::filesystem::path(kIniPath), ec);
+		std::scoped_lock lock(g_cacheLock);
+		if (!ec && g_cached && time == g_cachedTime) {
+			return g_cache;
+		}
+		g_cache = ReadIni();
+		g_cached = !ec;
+		g_cachedTime = time;
+		return g_cache;
+	}
+
+	Settings Settings::ReadIni()
 	{
 		Settings s;
 		s.enabled = ReadInt(L"General", L"bEnabled", 1) != 0;
@@ -180,6 +204,10 @@ namespace OAA
 
 	void Settings::Save() const
 	{
+		{
+			std::scoped_lock lock(g_cacheLock);
+			g_cached = false;
+		}
 		WriteInt(L"General", L"bEnabled", enabled ? 1 : 0);
 		WriteHex(L"General", L"iPauseKey", pauseKey);
 		WriteHex(L"General", L"iPauseModifier", pauseModifier);
