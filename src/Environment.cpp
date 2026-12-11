@@ -95,7 +95,7 @@ namespace OAA::Environment
 		const auto plugins = SKSEPlugins();
 		// versions of the DLLs that matter most for scenes (frameworks, skeleton / body editors)
 		static constexpr std::array kKey{ "ostim.dll"sv, "sexlabutil.dll"sv, "papyrusutil.dll"sv, "skee64.dll"sv, "skeevr.dll"sv,
-			"thenewgentleman.dll"sv, "obody.dll"sv, "accuratepenetration.dll"sv, "tms_nsfwscenetilt.dll"sv, "hdtsmp64.dll"sv, "cbp.dll"sv };
+			"thenewgentleman.dll"sv, "obody.dll"sv, "accuratepenetration.dll"sv, "tms_nsfwscenetilt.dll"sv, "hdtsmp64.dll"sv, "cbp.dll"sv, "slhandguard.dll"sv };
 		std::string key;
 		for (const auto& m : plugins) {
 			const auto lower = Lower(m.name);
@@ -105,6 +105,10 @@ namespace OAA::Environment
 			}
 		}
 		logger::info("environment: scene-related DLLs:{}", key.empty() ? " (none)"s : key);
+		if (std::any_of(plugins.begin(), plugins.end(), [](const Module& m) { return Lower(m.name) == "slhandguard.dll"; })) {
+			// user report: with these on, hands ended up far from the partner even with little alignment
+			logger::warn("environment: SLHandGuard.dll is loaded - if hands end up far from the partner, set SizeFix=0 and IncludePlayer=0 in SLHandGuard's settings");
+		}
 		std::string all;
 		for (const auto& m : plugins) {
 			all += (all.empty() ? "" : ", ") + m.name;
