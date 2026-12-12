@@ -294,6 +294,9 @@ namespace OAA::UI
 			Check("Respect heights set by the scene", "シーンが指定した身長差を活かす", "scenescale", &g_cfg.sceneScale);
 			Help("Some OStim scenes are made for a height difference (e.g. OARE Size Difference) and say so in the scene file (\"scale\"). With this on, that difference is kept and only the rest is corrected.",
 				"OStimのシーンには身長差を前提に作られ、シーンファイルにそれを書いているものがあります（\"scale\"、例：OARE Size Difference）。オンにすると、その身長差はそのまま残し、残りの差だけを補正します。");
+			Check("Align carried actors in stages without contact", "接触の指定がない抱き上げステージも合わせる", "carry", &g_cfg.carryFallback);
+			Help("Some carrying stages declare no contact at all (e.g. OARE Princess Carry Embrace), so a taller carried actor floats above a shorter carrier's arms. With this on, the carried actor is aligned to the carrier's arms.",
+				"抱き上げのステージには接触の指定が何もないものがあります（例：OARE Princess Carry Embrace）。そのままでは、背の高い人を背の低い人が抱くと腕の上に浮きます。オンにすると、抱かれている側を抱く側の腕に合わせます。");
 
 			// language
 			{
@@ -532,8 +535,9 @@ namespace OAA::UI
 					// start straight at a given OStim scene (stages that are hard to navigate to)
 					static char ostimScene[96] = "";
 					static int preset = 0;
-					static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss" };
-					if (Combo(L("OStim scene preset (kiss during sex)", "OStimシーンのプリセット（セックス中のキス）", "ostimpreset").c_str(), &preset, kPresets, 5) && preset > 0) {
+					static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
+						"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss" };
+					if (Combo(L("OStim scene preset (kisses, carrying)", "OStimシーンのプリセット（キス・抱き上げ）", "ostimpreset").c_str(), &preset, kPresets, 8) && preset > 0) {
 						strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 					}
 					InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));

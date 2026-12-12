@@ -488,6 +488,7 @@ namespace OAA
 		state.constraints.clear();
 		state.picked.clear();
 		state.pickedLast.clear();
+		state.carryLogged = -1;
 		const auto count = static_cast<int32_t>(state.actors.size());
 		std::string summary;
 		for (const auto& act : actions) {
@@ -1345,6 +1346,11 @@ namespace OAA
 			const std::string* target;
 		};
 		std::vector<Job> jobs;
+		std::vector<HandRule> carryRules;
+		if (a_state.carryCarrier >= 0 && a_state.carryCarried >= 0) {
+			carryRules.push_back({ a_state.carryCarrier, a_state.carryCarried, "carryback", "carry" });
+			carryRules.push_back({ a_state.carryCarrier, a_state.carryCarried, "carryleg", "carry" });
+		}
 		const float alpha = cfg.handSmoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.handSmoothSeconds);
 		for (size_t i = 0; i < n; ++i) {
 			auto& A = a_state.actors[i];
@@ -1363,7 +1369,14 @@ namespace OAA
 				RE::NiPoint3 desired = handPos;
 				const std::string* target = nullptr;
 				if (active) {
-					for (const auto& hr : a_state.handRules) {
+					// carry fallback: the carrier's arms are scaled with him, the carried body with
+					// her, so no single body offset fits both the hand behind the back and the arm
+					// under the knees; each hand reaches for the nearest of back / thighs instead
+					// (carryRules lives outside the loops: arm state keeps a pointer to the rule's target)
+					static const std::vector<HandRule> kNoRules;
+					const std::array<const std::vector<HandRule>*, 2> ruleSets{ &a_state.handRules, a_state.carryCarrier == static_cast<int32_t>(i) ? &carryRules : &kNoRules };
+					for (const auto* rs : ruleSets)
+					for (const auto& hr : *rs) {
 						if (hr.a != static_cast<int32_t>(i)) {
 							continue;
 						}
@@ -1400,9 +1413,12 @@ namespace OAA
 				// touching or not, with hysteresis: a distance-graded weight left the hand halfway when the
 				// animation moved it off the target (a hand travelling cheek -> breast stopped at the neck)
 				const float reach = cfg.handReach * A.height;
-				if (!target || arm.unsafeSkin || best > cfg.handRelease * reach) {
+				// a carrying hand holds the body by construction (under the back / knees, measured
+				// from bone origins inside the body): never let go by distance
+				const bool carrying = target && (*target == "carryback" || *target == "carryleg");
+				if (!target || arm.unsafeSkin || (!carrying && best > cfg.handRelease * reach)) {
 					arm.engaged = false;
-				} else if (best < reach) {
+				} else if (carrying || best < reach) {
 					arm.engaged = true;
 				}
 				const float wanted = arm.engaged ? 1.0f : 0.0f;
@@ -1448,7 +1464,9 @@ namespace OAA
 				RE::NiPoint3 shoulder{}, move{};
 				float w = 0.0f;
 				for (auto& j : jobs) {
-					if (j.owner != i) {
+					// carrying hands don't lean: the necks were aimed before the arms, so a leaning
+					// carrier took his head away from a kiss (OARE Princess Carry Kiss)
+					if (j.owner != i || *j.target == "carryback" || *j.target == "carryleg") {
 						continue;
 					}
 					shoulder += j.arm->upper->world.translate * j.weight;
@@ -2261,6 +2279,18 @@ namespace OAA
 		};
 		std::vector<Cand> cands;
 		std::vector<std::pair<int32_t, size_t>> relInfo;  // group, constraint index
+		// error = actual position - where the bone would be at reference height without heels
+		auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
+			const bool scaled = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff;
+			const bool heeled = s.heelWorld.SqrLength() > 0.0f;
+			if (!scaled && !heeled) {
+				return RE::NiPoint3{};
+			}
+			const float h = scaled ? s.RefRatio() : 1.0f;
+			// prevWorld removed everything we wrote; the heel we restore is part of the pose again
+			const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
+			return rel - (rel - s.heelWorld) / h;
+		};
 		if (a_state.pickedLast.size() != a_state.constraints.size()) {
 			a_state.pickedLast.assign(a_state.constraints.size(), false);
 		}
@@ -2273,18 +2303,6 @@ namespace OAA
 			if (!boneA || !boneB) {
 				continue;
 			}
-			// error = actual position - where the bone would be at reference height without heels
-			auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
-				const bool scaled = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff;
-				const bool heeled = s.heelWorld.SqrLength() > 0.0f;
-				if (!scaled && !heeled) {
-					return RE::NiPoint3{};
-				}
-				const float h = scaled ? s.RefRatio() : 1.0f;
-				// prevWorld removed everything we wrote; the heel we restore is part of the pose again
-				const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
-				return rel - (rel - s.heelWorld) / h;
-			};
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth" });
 			relInfo.emplace_back(c.group, ci);
 			if (c.group >= 0) {
@@ -2341,6 +2359,98 @@ namespace OAA
 				logger::info("thread {} candidates in use:{}", a_state.threadID, detail.empty() ? " (none near enough)"s : detail);
 			}
 			a_state.picked = std::move(names);
+		}
+
+		// [General] bCarryFallback: one actor held off the floor by a standing partner (princess carry).
+		//  - A stage that declares no contact at all (OARE Princess Carry Embrace / HandOnFace have
+		//    no actions) got no correction, so OStim's scaling left a taller carried actor floating
+		//    above a shorter carrier's arms: tie the carried body to the carrier's forearms and hands
+		//    (each to the nearest carried bone, as at reference height).
+		//  - A stage whose rules are all head contacts (kiss, neck kiss) pulled the carried actor
+		//    down to the shorter carrier's mouth, which sits relatively lower than his arms, so the
+		//    arms went into her body: the carried actor keeps the arms' height (carryZ) and only
+		//    the horizontal follows the rules; the neck IK closes what is left of the kiss.
+		int32_t carried = -1, carrier = -1;
+		bool carryPin = false;
+		float carryZ = 0.0f;
+		{
+			const bool headOnly = !a_state.constraints.empty() && std::ranges::all_of(a_state.constraints, [](const Constraint& c) {
+				auto head = [](const std::string& s) { return s == "mouth" || s == "head" || s == "neck"; };
+				return head(c.anchorA) || head(c.anchorB);
+			});
+			if (cfg.carryFallback && (rels.empty() || headOnly) && n == 2 && !anyCreature) {
+				for (int32_t i = 0; i < 2; ++i) {
+					const auto& c = a_state.actors[i];
+					const auto& g = a_state.actors[1 - i];
+					if (!c.grounded && !c.lying && g.grounded && !g.lying && !g.kneeling) {
+						carried = i;
+						carrier = 1 - i;
+					}
+				}
+			}
+			if (carried >= 0) {
+				auto& C = a_state.actors[carried];
+				auto& G = a_state.actors[carrier];
+				// the carrier's arms hold the body where they touch it: each forearm and hand of the
+				// carrier keeps the relation it has at reference height with the nearest bone of the
+				// carried body (thigh / calf under the knees, spine behind the back). A guessed point
+				// between chest and pelvis put the carried actor too low and the arms went into her.
+				static constexpr std::array<const char*, 4> kArmBones{ "NPC L Forearm [LLar]", "NPC L Hand [LHnd]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]" };
+				static constexpr std::array<const char*, 9> kHeldBones{ "NPC L Thigh [LThg]", "NPC R Thigh [RThg]", "NPC L Calf [LClf]", "NPC R Calf [RClf]",
+					"NPC Pelvis [Pelv]", "NPC Spine [Spn0]", "NPC Spine1 [Spn1]", "NPC Spine2 [Spn2]", "NPC Neck [Neck]" };
+				std::vector<Rel> support;
+				std::string pairs;
+				if (C.root && G.root) {
+					for (const auto armName : kArmBones) {
+						const auto arm = G.root->GetObjectByName(armName);
+						if (!arm) {
+							continue;
+						}
+						RE::NiAVObject* best = nullptr;
+						float bestD = std::numeric_limits<float>::max();
+						for (const auto heldName : kHeldBones) {
+							if (const auto held = C.root->GetObjectByName(heldName)) {
+								// current pose without our offsets
+								const float d = ((SP(held) - C.prevWorld) - (SP(arm) - G.prevWorld)).Length();
+								if (d < bestD) {
+									bestD = d;
+									best = held;
+								}
+							}
+						}
+						if (best) {
+							support.push_back({ carried, carrier, 0.1f, -(err(C, best) - err(G, arm)) });
+							pairs += std::format(" {}->{}", armName, best->name.c_str());
+						}
+					}
+				}
+				a_state.carryPairs = pairs;
+				if (support.empty()) {
+					carried = carrier = -1;
+				} else if (rels.empty()) {
+					rels = std::move(support);
+				} else {
+					carryPin = true;
+					for (const auto& s : support) {
+						carryZ += s.r.z / static_cast<float>(support.size());
+					}
+				}
+			}
+			a_state.carryCarrier = carrier;
+			a_state.carryCarried = carried;
+			const int32_t carryNow = carried >= 0 ? carried * 8 + carrier + (carryPin ? 100 : 0) : -1;
+			if (a_state.timer >= cfg.settleSeconds && carryNow != a_state.carryLogged) {
+				if (carryNow >= 0 && !carryPin) {
+					logger::info("thread {} node '{}' no contact rules: actor {} is carried by actor {}, carry fallback keeps the arms' hold:{}", a_state.threadID,
+						a_state.nodeID, carried, carrier, a_state.carryPairs);
+				} else if (carryNow >= 0) {
+					logger::info("thread {} node '{}' head contact only: actor {} is carried by actor {}, keeps the arms' height ({:+.1f} from the carrier), rules move it sideways only; arms:{}",
+						a_state.threadID, a_state.nodeID, carried, carrier, carryZ, a_state.carryPairs);
+				} else if (a_state.carryLogged >= 0) {
+					logger::info("thread {} node '{}' carry fallback off", a_state.threadID, a_state.nodeID);
+				}
+				a_state.carryLogged = carryNow;
+			}
 		}
 
 		// --- 3. weighted least squares for one offset per actor (Gauss-Seidel, per axis) ---
@@ -2435,6 +2545,10 @@ namespace OAA
 				} else if (cfg.LegIKOn() && gb && !ga && !a_state.actors[r.a].vrPinned) {
 					zFix[r.b] = rest(r.b);
 				}
+			}
+			if (carryPin) {
+				const float base = std::isnan(zFix[carrier]) ? 0.0f : zFix[carrier];
+				zFix[carried] = base + carryZ;
 			}
 			for (size_t i = 0; i < n; ++i) {
 				const auto& a = a_state.actors[i];

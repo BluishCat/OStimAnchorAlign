@@ -71,6 +71,9 @@ namespace OAA
 				{ "hand", { { "NPC L Hand [LHnd]", "NPC R Hand [RHnd]" } } },
 				{ "arm", { { "NPC L Forearm [LLar]", "NPC R Forearm [RLar]" } } },
 				{ "foot", { { "NPC L Foot [Lft ]", "NPC R Foot [Rft ]" } } },
+				// carry fallback (no scene action): what a carrier's hands hold
+				{ "carryback", { { "NPC Spine [Spn0]", "NPC Spine1 [Spn1]", "NPC Spine2 [Spn2]", pelvis } } },
+				{ "carryleg", { { "NPC L Thigh [LThg]", "NPC R Thigh [RThg]", "NPC L Calf [LClf]", "NPC R Calf [RClf]" } } },
 				{ "body", { { "NPC Spine1 [Spn1]", "NPC Spine2 [Spn2]" } } },
 			};
 			auto hand = [&](std::initializer_list<const char*> ids, const char* target) {

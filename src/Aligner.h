@@ -268,6 +268,9 @@ namespace OAA
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
 			std::string picked;  // candidate rules in use (SexLab tags), for the log
+			int32_t carryLogged = -1;
+			std::string carryPairs;
+			int32_t carryCarrier = -1, carryCarried = -1;  // carry fallback active this frame: the carrier's hands hold the carried body (arm IK)  // carry fallback: carrier arm bone -> nearest carried bone (log)  // carry fallback last logged: carried * 8 + carrier, -1 = off
 			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment
 			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
 			std::vector<std::string> furnitureTypes;  // OStim furniture type chain, empty = none
