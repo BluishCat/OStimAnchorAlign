@@ -90,6 +90,31 @@ namespace OAA
 		// apply changed settings to the scenes that are running right now (menu)
 		void ApplySettings(const Settings& a_settings);
 
+		// menu "Running scenes": what runs now, and the manual override of who moves
+		struct SceneView
+		{
+			struct Actor
+			{
+				std::string name;
+				float height = 1.0f;
+				bool creature = false;
+				bool player = false;
+				std::string pose;  // standing / kneeling / lying / lifted
+				RE::NiPoint3 offset{};
+				int8_t role = 0;
+			};
+			int32_t threadID = -1;
+			std::string nodeID;
+			std::string key;        // animation the override can be remembered for
+			bool off = false;
+			bool remembered = false;
+			std::string rules;      // rules in use (log summary)
+			std::vector<Actor> actors;
+		};
+		std::vector<SceneView> RunningScenes();
+		// any thread: set the override of a running scene; a_remember stores it for its animation
+		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, bool a_remember);
+
 	private:
 		struct ArmState
 		{
@@ -144,6 +169,7 @@ namespace OAA
 		{
 			RE::ActorHandle handle;
 			RE::FormID formID = 0;
+			std::string name;  // display name (menu)
 			RE::NiPointer<RE::NiAVObject> npcNode;
 			std::unordered_map<std::string, RE::NiPointer<RE::NiAVObject>> boneCache;
 			VRPlayerPlacement vrPlacement;
@@ -285,6 +311,24 @@ namespace OAA
 			uint64_t stageRevision = 0;
 			std::string stageWait;  // last logged reason for waiting
 			bool layoutKnown = false;  // OStim scene layout read: manual moves measured against it
+
+			// manual override (menu "Running scenes", overrides.json): no correction at all, or a
+			// role per position (Overrides::Role). Kept for the whole thread unless it came from
+			// overrides.json for another animation.
+			std::string overrideKey;
+			bool off = false;
+			bool remembered = false;
+			std::vector<int8_t> roles;
+			int8_t Role(size_t a_i) const { return a_i < roles.size() ? roles[a_i] : int8_t{ 0 }; }
+			void RestartSampling()
+			{
+				timer = 0.0f;
+				samples = 0;
+				sampleLogged = false;
+				for (auto& a : actors) {
+					a.sampleSum = {};
+				}
+			}
 		};
 
 		Aligner() = default;

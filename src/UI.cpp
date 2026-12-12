@@ -260,6 +260,74 @@ namespace OAA::UI
 			}
 		}
 
+		// ---------- running scenes: manual override of who moves ----------
+
+		void RenderRunningScenes(Aligner& a_aligner)
+		{
+			SeparatorText(T("Running scenes", "実行中のシーン"));
+			const auto scenes = a_aligner.RunningScenes();
+			if (scenes.empty()) {
+				TextDisabled("%s", T("No scene is running. Open this menu during a scene to choose who moves.",
+									   "実行中のシーンはありません。シーン中にこのメニューを開くと、誰を動かすかを選べます。"));
+				return;
+			}
+			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. Changes apply at once (in per-stage mode after the stage is measured again).",
+				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。変更はすぐに反映されます（ステージごとに固定の方式では、ステージを測り直した後）。");
+			const char* roleItems[] = { T("Auto", "自動"), T("Stays in place", "動かさない"), T("Takes the whole correction", "補正を全部引き受ける") };
+			for (const auto& s : scenes) {
+				PushID(s.threadID);
+				Text("%s", std::format("{} {}: {}", s.threadID >= 1000 ? "SexLab" : "OStim", s.threadID >= 1000 ? s.threadID - 1000 : s.threadID, s.nodeID).c_str());
+				bool off = s.off;
+				std::vector<int8_t> roles;
+				for (const auto& a : s.actors) {
+					roles.push_back(a.role);
+				}
+				bool changed = false;
+				if (Checkbox(L("No correction in this scene", "このシーンは補正しない", "off").c_str(), &off)) {
+					changed = true;
+				}
+				BeginDisabled(off);
+				for (size_t i = 0; i < s.actors.size(); ++i) {
+					const auto& a = s.actors[i];
+					PushID(static_cast<int>(i));
+					const char* pose = a.pose == "creature" ? T("creature", "クリーチャー") : a.pose == "lying" ? T("lying", "寝ている") :
+					                   a.pose == "kneeling"  ? T("kneeling", "膝立ち") : a.pose == "standing" ? T("standing", "立っている") : T("lifted", "浮いている");
+					Text("%s", std::format("{}: {}{} - {}, {} {:.2f}, {} {:+.1f} / {:+.1f}", i, a.name, a.player ? " (player)" : "", pose, T("height", "身長"), a.height,
+								   T("offset (side / up)", "補正（横／上下）"), std::sqrt(a.offset.x * a.offset.x + a.offset.y * a.offset.y), a.offset.z)
+								   .c_str());
+					if (a.creature) {
+						TextDisabled("%s", T("(creatures are never moved)", "（クリーチャーは動かしません）"));
+					} else {
+						int r = a.role;
+						SetNextItemWidth(260.0f);
+						if (Combo("##role", &r, roleItems, 3)) {
+							roles[i] = static_cast<int8_t>(r);
+							changed = true;
+						}
+					}
+					PopID();
+				}
+				EndDisabled();
+				if (!s.rules.empty()) {
+					PushTextWrapPos(0.0f);
+					TextDisabled("%s", std::format("{} {}", T("Rules in use:", "使っているルール："), s.rules).c_str());
+					PopTextWrapPos();
+				}
+				bool remember = s.remembered;
+				const bool rememberChanged = Checkbox(
+					(s.threadID >= 1000 ? L("Remember for this animation (all stages)", "このアニメで覚える（全ステージ）", "remember") :
+										  L("Remember for this scene id", "このシーンIDで覚える", "remember"))
+						.c_str(),
+					&remember);
+				Help("Saved in SKSE/Plugins/OStimAnchorAlign/overrides.json (with MO2: in overwrite) and used again whenever this animation plays. Positions are counted as in the list above, whoever plays them. Untick to forget it.",
+					"SKSE/Plugins/OStimAnchorAlign/overrides.json（MO2ではoverwrite）に保存し、このアニメが再生されるたびに使います。上の一覧の番号（ポジション）で覚えるので、演じる人が変わっても同じ番号に効きます。チェックを外すと忘れます。");
+				if (changed || rememberChanged) {
+					a_aligner.SetOverride(s.threadID, off, roles, remember);
+				}
+				PopID();
+			}
+		}
+
 		// ---------- the page ----------
 
 		void __stdcall Render()
@@ -280,6 +348,8 @@ namespace OAA::UI
 			if (Button(paused ? L("Resume", "再開", "pause").c_str() : L("Pause", "一時停止", "pause").c_str())) {
 				aligner.TogglePause();
 			}
+
+			RenderRunningScenes(aligner);
 
 			SeparatorText(T("General", "全般"));
 			Check("Enable", "有効にする", "enabled", &g_cfg.enabled);
@@ -355,6 +425,8 @@ namespace OAA::UI
 				{ { "Realtime (every frame)", "毎フレーム追従" }, { "Per stage (steady)", "ステージごとに固定（安定）" } });
 			EnumCombo("Who moves", "動かす側", "movemode", &g_cfg.moveMode,
 				{ { "Split between all", "全員で分担" }, { "Shorter actors", "背の低い側" }, { "Taller actors", "背の高い側" }, { "NPCs only", "NPCだけ" } });
+			Help("Mainly decides the sideways part. Up and down follow the poses: lying actors and creatures are never moved, standing actors only go down (bending the knees), and when one actor is on the floor and the other isn't, the one off the floor takes it all. To choose the actor yourself, use Running scenes at the top of this page.",
+				"主に横方向の分担を決めます。上下は姿勢で決まります。寝ている人とクリーチャーは動かさず、立っている人は下にだけ動き（膝を曲げる）、片方が床にいてもう片方が浮いているときは浮いている側が全部動きます。動かす人を自分で選ぶには、このページ上部の「実行中のシーン」を使ってください。");
 			Slider("Strength", "補正の強さ", "strength", &g_cfg.strength, 0.0f, 2.0f);
 			Slider("Max offset", "移動の上限", "maxoffset", &g_cfg.maxOffset, 0.0f, 100.0f, "%.0f");
 			if (CollapsingHeader(L("Advanced", "詳細", "advbody").c_str())) {

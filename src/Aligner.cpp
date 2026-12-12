@@ -4,6 +4,7 @@
 #include "LegIK.h"
 #include "NSTBridge.h"
 #include "OStimBridge.h"
+#include "Overrides.h"
 #include "PPABridge.h"
 #include "SceneScales.h"
 
@@ -410,6 +411,23 @@ namespace OAA
 			}
 		}
 
+		// manual override (menu "Running scenes"): remembered per animation in overrides.json; one
+		// set only for this scene lasts until the thread ends
+		if (const auto key = Overrides::KeyFor(a_snapshot.threadID, a_snapshot.nodeID); key != state.overrideKey) {
+			state.overrideKey = key;
+			if (const auto e = Overrides::Find(key)) {
+				state.off = e->off;
+				state.roles = e->roles;
+				state.remembered = true;
+				logger::info("thread {} '{}': remembered override for '{}': {}", a_snapshot.threadID, a_snapshot.nodeID, key, Overrides::Describe(*e));
+			} else if (state.remembered) {
+				state.off = false;
+				state.roles.clear();
+				state.remembered = false;
+				logger::info("thread {} '{}': override remembered for the previous animation no longer applies", a_snapshot.threadID, a_snapshot.nodeID);
+			}
+		}
+
 		{
 			const bool useScale = settings.sceneScale && !a_snapshot.sceneScales.empty();
 			for (size_t i = 0; i < state.actors.size(); ++i) {
@@ -550,8 +568,72 @@ namespace OAA
 			a.seated = false;
 		}
 
-		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}", state.threadID, state.nodeID, count,
-			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]");
+		Overrides::Entry ov{ state.off, state.roles };
+		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}{}", state.threadID, state.nodeID, count,
+			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]",
+			ov.Empty() ? ""s : " [manual override: " + Overrides::Describe(ov) + "]");
+	}
+
+	std::vector<Aligner::SceneView> Aligner::RunningScenes()
+	{
+		std::scoped_lock lock(_lock);
+		std::vector<SceneView> out;
+		for (const auto& [id, t] : _threads) {
+			SceneView v;
+			v.threadID = id;
+			v.nodeID = t.nodeID;
+			v.key = t.overrideKey;
+			v.off = t.off;
+			v.remembered = t.remembered;
+			for (size_t k = 0; k < t.constraints.size(); ++k) {
+				const auto& c = t.constraints[k];
+				const bool used = c.group < 0 || (k < t.pickedLast.size() && t.pickedLast[k]);  // fixed rules, or the candidate picked
+				if (used) {
+					v.rules += std::format("{}{} ({}:{} -> {}:{})", v.rules.empty() ? "" : ", ", c.action, c.a, c.anchorA, c.b, c.anchorB);
+				}
+			}
+			for (size_t i = 0; i < t.actors.size(); ++i) {
+				const auto& a = t.actors[i];
+				SceneView::Actor x;
+				x.name = a.name.empty() ? std::format("{:08X}", a.formID) : a.name;
+				x.height = a.height;
+				x.creature = a.creature;
+				x.player = a.isPlayer;
+				x.pose = a.creature ? "creature" : a.lying ? "lying" : a.kneeling ? "kneeling" : a.grounded ? "standing" : "lifted";
+				x.offset = a.currentWorld;
+				x.role = t.Role(i);
+				v.actors.push_back(std::move(x));
+			}
+			out.push_back(std::move(v));
+		}
+		std::ranges::sort(out, {}, &SceneView::threadID);
+		return out;
+	}
+
+	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, bool a_remember)
+	{
+		std::string key;
+		Overrides::Entry e{ a_off, a_roles };
+		{
+			std::scoped_lock lock(_lock);
+			const auto it = _threads.find(a_threadID);
+			if (it == _threads.end()) {
+				return;
+			}
+			auto& t = it->second;
+			const bool changed = t.off != a_off || t.roles != a_roles;
+			t.off = a_off;
+			t.roles = a_roles;
+			t.remembered = a_remember && !e.Empty();
+			key = t.overrideKey;
+			if (changed) {
+				t.RestartSampling();  // stage mode: average the stage again with the new roles
+				logger::info("thread {} '{}': manual override: {}", a_threadID, t.nodeID, Overrides::Describe(e));
+			}
+		}
+		if (!key.empty()) {
+			Overrides::Store(key, a_remember ? e : Overrides::Entry{});
+		}
 	}
 
 	void Aligner::ApplySettings(const Settings& a_settings)
@@ -735,7 +817,7 @@ namespace OAA
 	{
 		static const std::array<RE::BSFixedString, 2> kNeck{ RE::BSFixedString{ "NPC Neck [Neck]" }, RE::BSFixedString{ "NPC Head [Head]" } };
 		const auto& cfg = a_state.settings;
-		const bool active = cfg.enabled && cfg.neckIK && !IsPaused();
+		const bool active = cfg.enabled && cfg.neckIK && !IsPaused() && !a_state.off;
 		const size_t n = a_state.actors.size();
 		const bool vr = REL::Module::IsVR();
 
@@ -1262,7 +1344,7 @@ namespace OAA
 		};
 
 		const auto& cfg = a_state.settings;
-		const bool active = cfg.enabled && cfg.armIK && !IsPaused();
+		const bool active = cfg.enabled && cfg.armIK && !IsPaused() && !a_state.off;
 		const size_t n = a_state.actors.size();
 
 		// 1. undo last frame's edit where the animation didn't overwrite it, and remember the pose
@@ -1831,7 +1913,7 @@ namespace OAA
 	bool Aligner::UpdateThread(ThreadState& a_state, float a_delta)
 	{
 		const auto& cfg = a_state.settings;
-		const bool on = cfg.enabled && !IsPaused();
+		const bool on = cfg.enabled && !IsPaused() && !a_state.off;
 		if (REL::Module::IsVR() && cfg.vrMovePlayer && a_state.threadID < 1000 && !Bridge::IsThreadRunning(a_state.threadID)) {
 			a_state.failReason = "OStim thread ended";
 			return false;
@@ -1907,6 +1989,11 @@ namespace OAA
 			a.parent = npc->parent;
 			a.isPlayer = actor->IsPlayerRef();
 			a.formID = actor->GetFormID();
+			if (a.name.empty()) {
+				if (const auto nm = actor->GetDisplayFullName(); nm && *nm) {
+					a.name = nm;
+				}
+			}
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
 			// VR: the player's 3D root follows the headset (room-scale) while the body (VRIK) is
 			// drawn where the skeleton root is, so that is the player's base.
@@ -2482,6 +2569,28 @@ namespace OAA
 			mobH[i] = m;
 			mobBase[i] = m;
 		}
+		// manual override (menu "Running scenes"): an actor set to "stays" is never moved; one set to
+		// "takes all" moves for everyone, freed from the floor rules below, while the rest stay
+		bool anyTake = false;
+		for (size_t i = 0; i < n; ++i) {
+			const auto& a = a_state.actors[i];
+			anyTake |= !a.creature && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
+		}
+		auto takes = [&](size_t i) {
+			const auto& a = a_state.actors[i];
+			return !a.creature && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
+		};
+		auto held = [&](size_t i) {
+			const auto& a = a_state.actors[i];
+			return !a.creature && !a.vrPinned && (a_state.Role(i) == Overrides::kStay || (anyTake && !takes(i)));
+		};
+		for (size_t i = 0; i < n; ++i) {
+			if (held(i)) {
+				mobH[i] = mobBase[i] = mobZ[i] = 0.0f;
+			} else if (takes(i)) {
+				mobH[i] = mobBase[i] = mobZ[i] = 1.0f;
+			}
+		}
 
 		std::vector<RE::NiPoint3> solved(n);
 		std::vector<float> zFix(n, std::numeric_limits<float>::quiet_NaN());
@@ -2551,8 +2660,15 @@ namespace OAA
 				zFix[carried] = base + carryZ;
 			}
 			for (size_t i = 0; i < n; ++i) {
+				if (held(i)) {
+					zFix[i] = 0.0f;
+				} else if (takes(i)) {
+					zFix[i] = std::numeric_limits<float>::quiet_NaN();
+				}
+			}
+			for (size_t i = 0; i < n; ++i) {
 				const auto& a = a_state.actors[i];
-				if (!a.grounded) {
+				if (!a.grounded || takes(i)) {
 					mobZ[i] = mobBase[i];
 				} else if (!cfg.LegIKOn()) {
 					mobZ[i] = cfg.groundedZMobility * mobBase[i];
@@ -2573,7 +2689,7 @@ namespace OAA
 					bool changed = false;
 					for (size_t i = 0; i < n; ++i) {
 						const auto& a = a_state.actors[i];
-						if (!a.grounded || !std::isnan(zFix[i])) {
+						if (!a.grounded || !std::isnan(zFix[i]) || takes(i)) {
 							continue;
 						}
 						const float z = solved[i].z;
@@ -2634,7 +2750,7 @@ namespace OAA
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
 				auto standing = [&](size_t i) {
 					const auto& a = a_state.actors[i];
-					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]);
+					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]) && !takes(i);
 				};
 				bool any = false;
 				for (const auto& r : rels) {
@@ -2682,7 +2798,7 @@ namespace OAA
 			}
 			if (cfg.LegIKOn()) {
 				for (size_t i = 0; i < n; ++i) {
-					if (a_state.actors[i].grounded && !isKneeler(i)) {
+					if (a_state.actors[i].grounded && !isKneeler(i) && !takes(i)) {
 						solved[i].z = std::max(solved[i].z, -cfg.maxLegDrop * a_state.actors[i].height);
 					}
 				}
@@ -2694,10 +2810,17 @@ namespace OAA
 			if (a.creature || a.vrPinned || a.lift <= 0.0f) {
 				continue;
 			}
-			if (a.lying) {
+			if (takes(i)) {
+				solved[i].z = std::max(solved[i].z, a.lift);
+			} else if (a.lying) {
 				solved[i].z = a.lift;
 			} else if (a.kneeling) {
 				solved[i].z = std::max(solved[i].z, a.lift);
+			}
+		}
+		for (size_t i = 0; i < n; ++i) {
+			if (held(i)) {
+				solved[i] = {};
 			}
 		}
 
@@ -3056,7 +3179,8 @@ namespace OAA
 					s += std::format(" lift={:.1f} ({})", a.lift, a.heights);
 				}
 			}
-			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s);
+			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s,
+				a_state.off ? " [no correction in this scene (manual override): measured only, not applied]" : "");
 			if (stage.ready) {
 				// is "stage space = the untilted scene" true? feet should sit near the actor's base there
 				std::string g;

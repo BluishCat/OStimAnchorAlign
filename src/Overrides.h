@@ -1,0 +1,35 @@
+#pragma once
+
+namespace OAA::Overrides
+{
+	// Manual override of who moves, set per running scene in the in-game menu ("Running scenes").
+	// Roles are per position (actor index of the scene), so a remembered entry fits every cast.
+	enum Role : int8_t
+	{
+		kAuto = 0,  // the solver decides (iMoveMode, poses)
+		kStay = 1,  // never moved: stays where the framework put it (hands and neck still reach)
+		kTake = 2,  // takes the whole body correction: the others stay, the floor rules don't hold it
+	};
+
+	struct Entry
+	{
+		bool off = false;           // no correction at all in this scene (body, legs, arms, neck)
+		std::vector<int8_t> roles;  // per position; missing = kAuto
+
+		bool Empty() const
+		{
+			return !off && std::ranges::all_of(roles, [](int8_t r) { return r == kAuto; });
+		}
+	};
+
+	// key of the animation a scene plays: SexLab = the animation / P+ scene (all its stages),
+	// OStim = the scene id (OStim's "scene" is one stage)
+	std::string KeyFor(int32_t a_threadID, const std::string& a_nodeID);
+
+	// remembered entry for this key (SKSE/Plugins/OStimAnchorAlign/overrides.json), if any
+	std::optional<Entry> Find(const std::string& a_key);
+	// remember (a_entry not empty) or forget (empty) the entry for this key; writes the file
+	void Store(const std::string& a_key, const Entry& a_entry);
+
+	std::string Describe(const Entry& a_entry);
+}
