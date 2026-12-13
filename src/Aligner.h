@@ -106,14 +106,16 @@ namespace OAA
 			int32_t threadID = -1;
 			std::string nodeID;
 			std::string key;        // animation the override can be remembered for
+			std::string heights;    // height combination of the cast ("100,92"); empty until measured
 			bool off = false;
-			bool remembered = false;
+			int8_t remembered = 0;  // 0 = not remembered, 1 = for the animation, 2 = for these heights only
 			std::string rules;      // rules in use (log summary)
 			std::vector<Actor> actors;
 		};
 		std::vector<SceneView> RunningScenes();
-		// any thread: set the override of a running scene; a_remember stores it for its animation
-		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, bool a_remember);
+		// any thread: set the override of a running scene; a_remember (SceneView::remembered)
+		// stores it for its animation or for its animation at the current heights
+		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, int8_t a_remember);
 
 	private:
 		struct ArmState
@@ -314,10 +316,11 @@ namespace OAA
 
 			// manual override (menu "Running scenes", overrides.json): no correction at all, or a
 			// role per position (Overrides::Role). Kept for the whole thread unless it came from
-			// overrides.json for another animation.
+			// overrides.json for another animation or another height combination.
 			std::string overrideKey;
+			std::string heightKey;  // cast heights (Overrides::HeightsOf), set on the first update
 			bool off = false;
-			bool remembered = false;
+			int8_t remembered = 0;  // SceneView::remembered
 			std::vector<int8_t> roles;
 			int8_t Role(size_t a_i) const { return a_i < roles.size() ? roles[a_i] : int8_t{ 0 }; }
 			void RestartSampling()
