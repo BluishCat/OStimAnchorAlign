@@ -22,6 +22,8 @@
     "Remember for this animation (all stages)": "Remember for this animation (all stages)",
     "Remember for this scene id": "Remember for this scene id",
     "Saved in SKSE/Plugins/OStimAnchorAlign/overrides.json (with MO2: in overwrite) and used again whenever this animation plays. Positions are counted as in the list above, whoever plays them. Untick to forget it.": "Saved in SKSE/Plugins/OStimAnchorAlign/overrides.json (with MO2: in overwrite) and used again whenever this animation plays. Positions are counted as in the list above, whoever plays them. Untick to forget it.",
+    "Remember only for these heights": "Remember only for these heights",
+    "Like OStim's alignment: saved for this animation and these heights only (skeleton scale x 100 per position, in the order of the list above). When this animation plays with these heights, this entry is used; with other heights, the entry for the whole animation (if any) is used. Untick to forget it.": "Like OStim's alignment: saved for this animation and these heights only (skeleton scale x 100 per position, in the order of the list above). When this animation plays with these heights, this entry is used; with other heights, the entry for the whole animation (if any) is used. Untick to forget it.",
     "Disabled": "Disabled",
     "Paused": "Paused",
     "Active": "Active",

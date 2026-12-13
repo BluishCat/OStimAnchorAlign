@@ -377,6 +377,49 @@ namespace OAA
 			}
 			return true;
 		}
+
+		// manual override remembered in overrides.json: the entry for this animation at the cast's
+		// heights first, then the one for the animation; called when either key changes
+		template <class State>
+		void ApplyRememberedOverride(State& a_state)
+		{
+			if (a_state.overrideKey.empty()) {
+				return;
+			}
+			std::string used;
+			int8_t mode = 0;
+			std::optional<Overrides::Entry> e;
+			if (!a_state.heightKey.empty()) {
+				used = Overrides::WithHeights(a_state.overrideKey, a_state.heightKey);
+				e = Overrides::Find(used);
+				mode = 2;
+			}
+			if (!e) {
+				used = a_state.overrideKey;
+				e = Overrides::Find(used);
+				mode = 1;
+			}
+			const bool wasRemembered = a_state.remembered != 0;
+			if (e) {
+				const bool changed = a_state.off != e->off || a_state.roles != e->roles;
+				if (!changed && a_state.remembered == mode) {
+					return;
+				}
+				a_state.off = e->off;
+				a_state.roles = e->roles;
+				a_state.remembered = mode;
+				if (changed) {
+					a_state.RestartSampling();
+				}
+				logger::info("thread {} '{}': remembered override for '{}': {}", a_state.threadID, a_state.nodeID, used, Overrides::Describe(*e));
+			} else if (wasRemembered) {
+				a_state.off = false;
+				a_state.roles.clear();
+				a_state.remembered = 0;
+				a_state.RestartSampling();
+				logger::info("thread {} '{}': override remembered for the previous animation or heights no longer applies", a_state.threadID, a_state.nodeID);
+			}
+		}
 	}
 
 	void Aligner::OnNodeChanged(SceneSnapshot a_snapshot)
@@ -404,6 +447,7 @@ namespace OAA
 				_pendingRestore.push_back(std::move(old));
 			}
 			state.actors.clear();
+			state.heightKey.clear();  // measured again on the next update (then the override is looked up again)
 			for (auto h : a_snapshot.actors) {
 				ActorState s;
 				s.handle = h;
@@ -411,21 +455,11 @@ namespace OAA
 			}
 		}
 
-		// manual override (menu "Running scenes"): remembered per animation in overrides.json; one
-		// set only for this scene lasts until the thread ends
+		// manual override (menu "Running scenes"): remembered per animation (or per animation and
+		// height combination) in overrides.json; one set only for this scene lasts until the thread ends
 		if (const auto key = Overrides::KeyFor(a_snapshot.threadID, a_snapshot.nodeID); key != state.overrideKey) {
 			state.overrideKey = key;
-			if (const auto e = Overrides::Find(key)) {
-				state.off = e->off;
-				state.roles = e->roles;
-				state.remembered = true;
-				logger::info("thread {} '{}': remembered override for '{}': {}", a_snapshot.threadID, a_snapshot.nodeID, key, Overrides::Describe(*e));
-			} else if (state.remembered) {
-				state.off = false;
-				state.roles.clear();
-				state.remembered = false;
-				logger::info("thread {} '{}': override remembered for the previous animation no longer applies", a_snapshot.threadID, a_snapshot.nodeID);
-			}
+			ApplyRememberedOverride(state);
 		}
 
 		{
@@ -583,6 +617,7 @@ namespace OAA
 			v.threadID = id;
 			v.nodeID = t.nodeID;
 			v.key = t.overrideKey;
+			v.heights = t.heightKey;
 			v.off = t.off;
 			v.remembered = t.remembered;
 			for (size_t k = 0; k < t.constraints.size(); ++k) {
@@ -610,9 +645,10 @@ namespace OAA
 		return out;
 	}
 
-	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, bool a_remember)
+	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, int8_t a_remember)
 	{
-		std::string key;
+		std::string key, heightsKey;
+		int8_t before = 0;
 		Overrides::Entry e{ a_off, a_roles };
 		{
 			std::scoped_lock lock(_lock);
@@ -624,15 +660,36 @@ namespace OAA
 			const bool changed = t.off != a_off || t.roles != a_roles;
 			t.off = a_off;
 			t.roles = a_roles;
-			t.remembered = a_remember && !e.Empty();
 			key = t.overrideKey;
+			heightsKey = t.heightKey.empty() || key.empty() ? ""s : Overrides::WithHeights(key, t.heightKey);
+			if (a_remember == 2 && heightsKey.empty()) {
+				a_remember = 0;  // heights not measured yet
+			}
+			before = t.remembered;
+			// the tick stays even while everything is auto: the next change is then stored right away
+			t.remembered = a_remember;
 			if (changed) {
 				t.RestartSampling();  // stage mode: average the stage again with the new roles
 				logger::info("thread {} '{}': manual override: {}", a_threadID, t.nodeID, Overrides::Describe(e));
 			}
 		}
-		if (!key.empty()) {
-			Overrides::Store(key, a_remember ? e : Overrides::Entry{});
+		if (key.empty()) {
+			return;
+		}
+		// the entry the scene uses now gets the change; switching between "animation" and "these
+		// heights" moves it, and unticking forgets it (the animation-wide entry stays the fallback
+		// for other heights when "these heights" is unticked)
+		if (a_remember == 1) {
+			Overrides::Store(key, e);
+			if (before == 2 && !heightsKey.empty()) {
+				Overrides::Store(heightsKey, {});
+			}
+		} else if (a_remember == 2) {
+			Overrides::Store(heightsKey, e);
+		} else if (before == 1) {
+			Overrides::Store(key, {});
+		} else if (before == 2 && !heightsKey.empty()) {
+			Overrides::Store(heightsKey, {});
 		}
 	}
 
@@ -2321,6 +2378,19 @@ namespace OAA
 			}
 			hMin = std::min(hMin, a.height);
 			hMax = std::max(hMax, a.height);
+		}
+		{
+			// cast heights (OStim alignment style): a remembered override for this height
+			// combination wins over the one for the whole animation
+			std::vector<float> hs;
+			for (const auto& a : a_state.actors) {
+				hs.push_back(a.measuredHeight);
+			}
+			if (auto hk = Overrides::HeightsOf(hs); hk != a_state.heightKey) {
+				logger::info("thread {} '{}': cast heights {} (override key '{}')", a_state.threadID, a_state.nodeID, hk, a_state.overrideKey);
+				a_state.heightKey = std::move(hk);
+				ApplyRememberedOverride(a_state);
+			}
 		}
 		if (anyCreature && !cfg.creatures) {
 			for (auto& a : a_state.actors) {

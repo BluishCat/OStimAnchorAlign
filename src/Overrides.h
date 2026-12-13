@@ -26,6 +26,12 @@ namespace OAA::Overrides
 	// OStim = the scene id (OStim's "scene" is one stage)
 	std::string KeyFor(int32_t a_threadID, const std::string& a_nodeID);
 
+	// heights of the cast per position, in percent like OStim's alignment groups ("100,92")
+	std::string HeightsOf(const std::vector<float>& a_heights);
+	// key of an entry for one height combination: "<animation key>@<heights>"; looked up before
+	// the animation-wide entry
+	std::string WithHeights(const std::string& a_key, const std::string& a_heights);
+
 	// remembered entry for this key (SKSE/Plugins/OStimAnchorAlign/overrides.json), if any
 	std::optional<Entry> Find(const std::string& a_key);
 	// remember (a_entry not empty) or forget (empty) the entry for this key; writes the file

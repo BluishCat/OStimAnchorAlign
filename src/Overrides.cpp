@@ -78,6 +78,20 @@ namespace OAA::Overrides
 		return "ostim:" + a_nodeID;
 	}
 
+	std::string HeightsOf(const std::vector<float>& a_heights)
+	{
+		std::string s;
+		for (const auto h : a_heights) {
+			s += std::format("{}{}", s.empty() ? "" : ",", std::lround(h * 100.0f));
+		}
+		return s;
+	}
+
+	std::string WithHeights(const std::string& a_key, const std::string& a_heights)
+	{
+		return a_key + "@" + a_heights;
+	}
+
 	std::optional<Entry> Find(const std::string& a_key)
 	{
 		std::scoped_lock lock(g_lock);

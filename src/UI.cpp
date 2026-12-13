@@ -313,7 +313,7 @@ namespace OAA::UI
 					TextDisabled("%s", std::format("{} {}", T("Rules in use:", "使っているルール："), s.rules).c_str());
 					PopTextWrapPos();
 				}
-				bool remember = s.remembered;
+				bool remember = s.remembered == 1;
 				const bool rememberChanged = Checkbox(
 					(s.threadID >= 1000 ? L("Remember for this animation (all stages)", "このアニメで覚える（全ステージ）", "remember") :
 										  L("Remember for this scene id", "このシーンIDで覚える", "remember"))
@@ -321,8 +321,17 @@ namespace OAA::UI
 					&remember);
 				Help("Saved in SKSE/Plugins/OStimAnchorAlign/overrides.json (with MO2: in overwrite) and used again whenever this animation plays. Positions are counted as in the list above, whoever plays them. Untick to forget it.",
 					"SKSE/Plugins/OStimAnchorAlign/overrides.json（MO2ではoverwrite）に保存し、このアニメが再生されるたびに使います。上の一覧の番号（ポジション）で覚えるので、演じる人が変わっても同じ番号に効きます。チェックを外すと忘れます。");
-				if (changed || rememberChanged) {
-					a_aligner.SetOverride(s.threadID, off, roles, remember);
+				bool rememberHeights = s.remembered == 2;
+				BeginDisabled(s.heights.empty());
+				const bool heightsChanged = Checkbox(
+					std::format("{} ({})##rememberHeights", T("Remember only for these heights", "この身長の組み合わせだけで覚える"), s.heights.empty() ? "?" : s.heights).c_str(),
+					&rememberHeights);
+				EndDisabled();
+				Help("Like OStim's alignment: saved for this animation and these heights only (skeleton scale x 100 per position, in the order of the list above). When this animation plays with these heights, this entry is used; with other heights, the entry for the whole animation (if any) is used. Untick to forget it.",
+					"OStimのアライメントと同じく、このアニメとこの身長の組み合わせだけに保存します（ポジションごとのスケール×100を上の一覧の順に並べたもの）。同じアニメを同じ身長の組み合わせで再生するとこちらを使い、身長が違うときはアニメ全体の設定（あれば）を使います。チェックを外すと忘れます。");
+				if (changed || rememberChanged || heightsChanged) {
+					const int8_t mode = heightsChanged ? (rememberHeights ? 2 : 0) : rememberChanged ? (remember ? 1 : 0) : s.remembered;
+					a_aligner.SetOverride(s.threadID, off, roles, mode);
 				}
 				PopID();
 			}
