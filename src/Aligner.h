@@ -385,6 +385,7 @@ namespace OAA
 		std::atomic<uint32_t> _postCalls{ 0 }, _postApplied{ 0 }, _postFailed{ 0 }, _postOverlap{ 0 };
 		std::atomic<bool> _gamePaused{ false };     // also read by the animation callback
 		uint32_t _pausedFrames = 0;
+		std::atomic<bool> _vrMovePlayer{ false };
 		std::atomic<int> _vrReapply{ 0 };  // [VR] iLegIKReapply in effect (read by the post-animation callback)
 		std::atomic<bool> _paused{ false };
 		bool _ikLogged = false;
