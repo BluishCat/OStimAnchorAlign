@@ -43,6 +43,12 @@ namespace OAA
 		std::vector<std::string> furnitureTypes;
 		RE::ObjectRefHandle furniture;
 
+		// OStim listeners run on OStim's worker threads, where GetHandle() may allocate a handle
+		// table slot (furniture refs usually have none yet) and race the main thread. They record
+		// form ids only; DrainEvents turns them into actors / furniture on the main thread.
+		std::vector<RE::FormID> actorIDs;
+		RE::FormID furnitureID = 0;
+
 		// OStim: height each actor was animated for (scene .json "scale"); empty = all 1.0
 		std::vector<float> sceneScales;
 		// OStim: where each actor stands relative to the scene center before the user's alignment
@@ -402,6 +408,7 @@ namespace OAA
 		std::mutex _eventLock;  // only guards _events, never held while working
 		std::vector<QueuedEvent> _events;
 		void DrainEvents();
+		static void ResolveRefs(SceneSnapshot& a_snapshot);
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
 		Anchors _anchors;

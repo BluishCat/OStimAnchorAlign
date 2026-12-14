@@ -727,6 +727,24 @@ namespace OAA
 		_events.push_back(std::move(e));
 	}
 
+	// main thread: form ids recorded by a worker-thread listener -> handles
+	void Aligner::ResolveRefs(SceneSnapshot& a_snapshot)
+	{
+		if (!a_snapshot.actorIDs.empty()) {
+			a_snapshot.actors.clear();
+			for (const auto id : a_snapshot.actorIDs) {
+				auto actor = id ? RE::TESForm::LookupByID<RE::Actor>(id) : nullptr;
+				a_snapshot.actors.push_back(actor && !actor->IsDeleted() ? actor->GetHandle() : RE::ActorHandle{});
+			}
+			a_snapshot.actorIDs.clear();
+		}
+		if (a_snapshot.furnitureID) {
+			auto ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_snapshot.furnitureID);
+			a_snapshot.furniture = ref && !ref->IsDeleted() ? ref->GetHandle() : RE::ObjectRefHandle{};
+			a_snapshot.furnitureID = 0;
+		}
+	}
+
 	void Aligner::DrainEvents()
 	{
 		std::vector<QueuedEvent> events;
@@ -740,6 +758,7 @@ namespace OAA
 				OnThreadStop(e.threadID);
 				continue;
 			}
+			ResolveRefs(e.snapshot);
 			if (e.resolveSceneFiles && !e.snapshot.nodeID.empty()) {
 				e.snapshot.sceneScales = SceneScales::Get(e.snapshot.nodeID);
 				e.snapshot.sceneLayout = SceneScales::GetLayout(e.snapshot.nodeID);

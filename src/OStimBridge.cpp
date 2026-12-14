@@ -36,20 +36,21 @@ namespace OAA::Bridge
 					}
 					snap.furnitureTypes.push_back(std::move(id));
 				}
+				// form id only: no GetHandle() off the main thread (see SceneSnapshot::actorIDs)
 				if (auto obj = static_cast<RE::TESObjectREFR*>(a_thread->getFurnitureObject())) {
-					snap.furniture = obj->GetHandle();
+					snap.furnitureID = obj->GetFormID();
 				}
 			}
 
 			const uint32_t actorCount = a_thread->getActorCount();
 			for (uint32_t i = 0; i < actorCount; ++i) {
-				RE::ActorHandle handle;
+				RE::FormID id = 0;
 				if (auto ta = a_thread->getActor(i)) {
 					if (auto actor = static_cast<RE::Actor*>(ta->getGameActor())) {
-						handle = actor->GetHandle();
+						id = actor->GetFormID();
 					}
 				}
-				snap.actors.push_back(handle);
+				snap.actorIDs.push_back(id);
 			}
 
 			if (auto node = a_thread->getCurrentNode()) {
