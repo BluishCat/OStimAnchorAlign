@@ -337,15 +337,13 @@ namespace OAA::UI
 			}
 		}
 
-		// ---------- the page ----------
+		// ---------- the pages ----------
+		// 1. Basic: what most users touch. 2. Running scenes: manual override during a scene.
+		// 3. Advanced: every tuning value, one closed heading per feature. 4. Exceptions & tests.
 
-		void __stdcall Render()
+		void RenderStatus(Aligner& a_aligner)
 		{
-			SaveIfDirty(false);
-			auto& aligner = Aligner::Get();
-
-			// status + quick actions
-			const bool paused = aligner.IsPaused();
+			const bool paused = a_aligner.IsPaused();
 			if (!g_cfg.enabled) {
 				TextColored(ImVec4{ 1.0f, 0.5f, 0.4f, 1.0f }, "%s", T("Disabled", "無効"));
 			} else if (paused) {
@@ -355,27 +353,68 @@ namespace OAA::UI
 			}
 			SameLine();
 			if (Button(paused ? L("Resume", "再開", "pause").c_str() : L("Pause", "一時停止", "pause").c_str())) {
-				aligner.TogglePause();
+				a_aligner.TogglePause();
 			}
+		}
 
-			RenderRunningScenes(aligner);
+		void Footer()
+		{
+			Spacing();
+			TextDisabled("%s", T("Changes apply immediately and are saved to OStimAnchorAlign.ini.",
+								   "変更はすぐに反映され、OStimAnchorAlign.ini に保存されます。"));
+		}
+
+		// page names in the menu's language. SMF keeps the order of registration, the numbers are a
+		// fallback for versions that sort by name. RenameSection (SMF 3) relabels them when the language changes.
+		struct PageName
+		{
+			const char* en;
+			const char* ja;
+		};
+		constexpr PageName kPages[] = { { "1. Basic", "1. 基本" }, { "2. Running scenes", "2. 実行中のシーン" },
+			{ "3. Advanced", "3. 詳細設定" }, { "4. Exceptions & tests", "4. 例外対応・テスト" } };
+		constexpr const char* kSection = "OStim Anchor Align";
+		std::string g_pageNames[std::size(kPages)];  // names the pages are registered under now
+
+		std::string EscapePath(const std::string& a_name)
+		{
+			std::string out;
+			for (const char c : a_name) {
+				if (c == '/') {
+					out += '\\';
+				}
+				out += c;
+			}
+			return out;
+		}
+
+		void SyncPageNames()
+		{
+			for (std::size_t i = 0; i < std::size(kPages); ++i) {
+				const std::string want = T(kPages[i].en, kPages[i].ja);
+				if (want.empty() || want == g_pageNames[i]) {
+					continue;
+				}
+				if (SKSEMenuFramework::RenameSection(std::format("{}/{}", kSection, EscapePath(g_pageNames[i])), EscapePath(want))) {
+					g_pageNames[i] = want;
+				}
+			}
+		}
+
+		void __stdcall RenderBasic()
+		{
+			SaveIfDirty(false);
+			SyncPageNames();  // after a language change
+			auto& aligner = Aligner::Get();
+			RenderStatus(aligner);
+			if (const auto n = aligner.RunningScenes().size(); n > 0) {
+				TextDisabled("%s", std::format("{} {}", n, T("scene(s) running: to choose who moves, open the page \"2. Running scenes\".",
+															   "件のシーンが実行中です。動かす人を選ぶには「2. 実行中のシーン」ページを開いてください。"))
+									   .c_str());
+			}
 
 			SeparatorText(T("General", "全般"));
 			Check("Enable", "有効にする", "enabled", &g_cfg.enabled);
-			Check("Include high-heel lift", "ハイヒールの高さも補正する", "heel", &g_cfg.heelAware);
-			Help("Heels lift the whole body, which the animation doesn't expect. With this on, the lift counts as part of the height difference (hips, faces and hands). No effect when OStim removes heels.",
-				"ヒールは体全体を持ち上げますが、アニメはそれを想定していません。オンにすると、ヒールの分も身長差として補正します（腰・顔・手）。OStimがヒールを外している場合は影響しません。");
-			BeginDisabled(!g_cfg.heelAware);
-			Check("Keep heels on the floor", "ヒールが床に埋まらないようにする", "restoreheels", &g_cfg.restoreHeels);
-			Help("Many standing scenes make OStim remove the heel lift, so the shoes sink into the floor. This gives the lift back while the actor stands.",
-				"多くの立ちシーンでOStimがヒールの持ち上げを外すため、靴が床に埋まります。立っている間はその持ち上げを戻します。");
-			EndDisabled();
-			Check("Respect heights set by the scene", "シーンが指定した身長差を活かす", "scenescale", &g_cfg.sceneScale);
-			Help("Some OStim scenes are made for a height difference (e.g. OARE Size Difference) and say so in the scene file (\"scale\"). With this on, that difference is kept and only the rest is corrected.",
-				"OStimのシーンには身長差を前提に作られ、シーンファイルにそれを書いているものがあります（\"scale\"、例：OARE Size Difference）。オンにすると、その身長差はそのまま残し、残りの差だけを補正します。");
-			Check("Align carried actors in stages without contact", "接触の指定がない抱き上げステージも合わせる", "carry", &g_cfg.carryFallback);
-			Help("Some carrying stages declare no contact at all (e.g. OARE Princess Carry Embrace), so a taller carried actor floats above a shorter carrier's arms. With this on, the carried actor is aligned to the carrier's arms.",
-				"抱き上げのステージには接触の指定が何もないものがあります（例：OARE Princess Carry Embrace）。そのままでは、背の高い人を背の低い人が抱くと腕の上に浮きます。オンにすると、抱かれている側を抱く側の腕に合わせます。");
 
 			// language
 			{
@@ -403,8 +442,8 @@ namespace OAA::UI
 					}
 					Changed();
 				}
-				Help("Japanese text needs \"EnableJapanese = true\" in SKSEMenuFramework.ini (Chinese, Korean, Cyrillic etc. likewise). Other languages: put a translation file in SKSE/Plugins/OStimAnchorAlign/lang (copy _template.json; \"Reload INI\" reloads it).",
-					"日本語を表示するには、SKSEMenuFramework.ini で EnableJapanese = true にしてください（中国語・韓国語・キリル文字なども同様）。ほかの言語は、SKSE/Plugins/OStimAnchorAlign/lang に翻訳ファイルを置いてください（_template.json をコピーして作ります。「INIを読み直す」で再読み込みします）。");
+				Help("Japanese text needs \"EnableJapanese = true\" in SKSEMenuFramework.ini (Chinese, Korean, Cyrillic etc. likewise). Other languages: put a translation file in SKSE/Plugins/OStimAnchorAlign/lang (copy _template.json; \"Reload INI\" on the page \"4. Exceptions & tests\" reloads it).",
+					"日本語を表示するには、SKSEMenuFramework.ini で EnableJapanese = true にしてください（中国語・韓国語・キリル文字なども同様）。ほかの言語は、SKSE/Plugins/OStimAnchorAlign/lang に翻訳ファイルを置いてください（_template.json をコピーして作ります。「4. 例外対応・テスト」ページの「INIを読み直す」で再読み込みします）。");
 			}
 
 			// hotkey
@@ -434,11 +473,83 @@ namespace OAA::UI
 				{ { "Realtime (every frame)", "毎フレーム追従" }, { "Per stage (steady)", "ステージごとに固定（安定）" } });
 			EnumCombo("Who moves", "動かす側", "movemode", &g_cfg.moveMode,
 				{ { "Split between all", "全員で分担" }, { "Shorter actors", "背の低い側" }, { "Taller actors", "背の高い側" }, { "NPCs only", "NPCだけ" } });
-			Help("Mainly decides the sideways part. Up and down follow the poses: lying actors and creatures are never moved, standing actors only go down (bending the knees), and when one actor is on the floor and the other isn't, the one off the floor takes it all. To choose the actor yourself, use Running scenes at the top of this page.",
-				"主に横方向の分担を決めます。上下は姿勢で決まります。寝ている人とクリーチャーは動かさず、立っている人は下にだけ動き（膝を曲げる）、片方が床にいてもう片方が浮いているときは浮いている側が全部動きます。動かす人を自分で選ぶには、このページ上部の「実行中のシーン」を使ってください。");
+			Help("Mainly decides the sideways part. Up and down follow the poses: lying actors and creatures are never moved, standing actors only go down (bending the knees), and when one actor is on the floor and the other isn't, the one off the floor takes it all. To choose the actor yourself, use the page \"2. Running scenes\" during the scene.",
+				"主に横方向の分担を決めます。上下は姿勢で決まります。寝ている人とクリーチャーは動かさず、立っている人は下にだけ動き（膝を曲げる）、片方が床にいてもう片方が浮いているときは浮いている側が全部動きます。動かす人を自分で選ぶには、シーン中に「2. 実行中のシーン」ページを使ってください。");
 			Slider("Strength", "補正の強さ", "strength", &g_cfg.strength, 0.0f, 2.0f);
 			Slider("Max offset", "移動の上限", "maxoffset", &g_cfg.maxOffset, 0.0f, 100.0f, "%.0f");
-			if (CollapsingHeader(L("Advanced", "詳細", "advbody").c_str())) {
+
+			SeparatorText(T("Features", "機能"));
+			TextDisabled("%s", T("Fine-tuning for each feature is on the page \"3. Advanced\".", "機能ごとの細かい調整は「3. 詳細設定」ページにあります。"));
+			Check("Bend knees of tall standing actors", "背の高い側の膝を曲げる", "legik", &g_cfg.legIK);
+			Check("Make touching hands reach", "触る手を相手に届かせる", "armik", &g_cfg.armIK);
+			Check("Turn the head so mouths meet", "首と頭を回して口を届かせる", "neckik", &g_cfg.neckIK);
+			Help("When the body correction can't line up the mouths (for example a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches. The player's head is never turned in VR.",
+				"体全体の補正だけでは口が合わないとき（セックス中のキスなど、腰が優先されるステージ）、首と頭を回して口を届かせます。VRではプレイヤーの頭は動かしません。");
+			BeginDisabled(!g_cfg.neckIK);
+			Check("Also other mouth actions (oral, nipples ...)", "キス以外の口の動作にも使う（オーラル、乳首など）", "neckall", &g_cfg.neckAllMouth);
+			EndDisabled();
+			Check("Include high-heel lift", "ハイヒールの高さも補正する", "heel", &g_cfg.heelAware);
+			Help("Heels lift the whole body, which the animation doesn't expect. With this on, the lift counts as part of the height difference (hips, faces and hands). No effect when OStim removes heels.",
+				"ヒールは体全体を持ち上げますが、アニメはそれを想定していません。オンにすると、ヒールの分も身長差として補正します（腰・顔・手）。OStimがヒールを外している場合は影響しません。");
+			BeginDisabled(!g_cfg.heelAware);
+			Check("Keep heels on the floor", "ヒールが床に埋まらないようにする", "restoreheels", &g_cfg.restoreHeels);
+			Help("Many standing scenes make OStim remove the heel lift, so the shoes sink into the floor. This gives the lift back while the actor stands.",
+				"多くの立ちシーンでOStimがヒールの持ち上げを外すため、靴が床に埋まります。立っている間はその持ち上げを戻します。");
+			EndDisabled();
+			Check("Align creature scenes", "クリーチャーとのシーンも補正する", "creatures", &g_cfg.creatures);
+			Help("The creature is never moved or bent; only the human actors adapt to it (body, legs, hands). Off = creature scenes are left alone.",
+				"クリーチャー側は動かさず、曲げもしません。人間側だけをクリーチャーに合わせます（体・脚・手）。オフにすると、クリーチャーとのシーンは何もしません。");
+			Check("Align furniture scenes", "家具のシーンも補正する", "furniture", &g_cfg.furniture);
+			Help("OStim scenes on beds, chairs, benches, tables and walls. Per furniture type settings are in anchors.json (\"furniture\").",
+				"ベッド・椅子・ベンチ・テーブル・壁などを使うOStimのシーンです。家具の種類ごとの設定は anchors.json の \"furniture\" にあります。");
+			if (SexLab::IsConnected()) {
+				Check("Align SexLab scenes", "SexLabのシーンも補正する", "sexlab", &g_cfg.sexlab);
+				Help("SexLab only tags whole animations (Vaginal, Oral, Kissing...), without saying who does what in which stage. The rules are guessed from the tags and the position genders; of each guess only the pairing whose body parts the animation really brings together is used.",
+					"SexLabのアニメにはタグ（Vaginal、Oral、Kissingなど）しかなく、ステージごとに誰が何をしているかの情報がありません。タグとポジションの性別から補正ルールを推測し、その中からアニメで実際に近づいている部位の組み合わせだけを使います。");
+			}
+
+			SeparatorText(T("Common adjustments", "よく使う調整"));
+			BeginDisabled(!g_cfg.legIK);
+			Slider("Max lowering", "下げる量の上限", "maxdrop", &g_cfg.maxLegDrop, 0.0f, 60.0f, "%.0f");
+			Slider("Kiss: max tiptoe", "キス：背伸びの上限", "tiptoe", &g_cfg.tiptoeMax, 0.0f, 10.0f, "%.1f");
+			Help("When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.",
+				"立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。0でオフ。");
+			EndDisabled();
+			BeginDisabled(!g_cfg.armIK);
+			Slider("Breast: hand up/down", "胸：手の位置（上下）", "breastup", &g_cfg.breastUp, -15.0f, 15.0f, "%.1f");
+			Help("Moves hands on breasts up (+) or down (-). Useful when the body has bigger breasts than the animation was made for.",
+				"胸に触れる手を上（＋）か下（－）にずらします。アニメの想定より胸が大きい体型のときに使います。");
+			Slider("Breast: hand forward/back", "胸：手の位置（前後）", "breastfwd", &g_cfg.breastForward, -15.0f, 15.0f, "%.1f");
+			Help("Moves hands on breasts away from (+) or toward (-) the chest.", "胸に触れる手を体から離す（＋）か、体に寄せる（－）方向にずらします。");
+			EndDisabled();
+
+			Footer();
+		}
+
+		void __stdcall RenderScenes()
+		{
+			SaveIfDirty(false);
+			auto& aligner = Aligner::Get();
+			RenderStatus(aligner);
+			RenderRunningScenes(aligner);
+		}
+
+		// a closed-by-default heading for one feature; greyed out (still openable) while the feature is off
+		bool Section(const char* a_en, const char* a_ja, const char* a_id, bool a_featureOn = true)
+		{
+			const auto label = a_featureOn ? L(a_en, a_ja, a_id) : std::format("{}  {}##{}", T(a_en, a_ja), T("(off on page 1)", "（1ページ目でオフ）"), a_id);
+			return CollapsingHeader(label.c_str());
+		}
+
+		void __stdcall RenderAdvanced()
+		{
+			SaveIfDirty(false);
+			PushTextWrapPos(0.0f);
+			TextDisabled("%s", T("Fine-tuning. The defaults suit most setups; open a heading only when something looks off.",
+								   "細かい調整です。ほとんどの環境では標準値のままで大丈夫です。気になる点があるときだけ見出しを開いてください。"));
+			PopTextWrapPos();
+
+			if (Section("Body alignment", "体の位置合わせ", "secbody")) {
 				Slider("Horizontal scale", "水平方向の倍率", "hscale", &g_cfg.horizontalScale, 0.0f, 2.0f);
 				Slider("Vertical scale", "上下方向の倍率", "vscale", &g_cfg.verticalScale, 0.0f, 2.0f);
 				Slider("Smoothing (s)", "なめらかさ（秒）", "smooth", &g_cfg.smoothSeconds, 0.0f, 2.0f);
@@ -448,92 +559,69 @@ namespace OAA::UI
 				Slider("Lying: pelvis/chest height", "寝そべり判定：骨盤・胸の高さ", "lying", &g_cfg.lyingHeight, 0.0f, 60.0f, "%.0f");
 			}
 
-			SeparatorText(T("Leg IK", "脚のIK"));
-			Check("Bend knees of tall standing actors", "背の高い側の膝を曲げる", "legik", &g_cfg.legIK);
-			BeginDisabled(!g_cfg.legIK);
-			Slider("Max lowering", "下げる量の上限", "maxdrop", &g_cfg.maxLegDrop, 0.0f, 60.0f, "%.0f");
-			Check("Keep feet on the floor", "足を床の上に保つ", "keepfeet", &g_cfg.keepFeetOnFloor);
-			Help("When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.",
-				"立っている側が相手より低く置かれていて（OStimのアライメント、SexLabの位置調整）、足が床に沈むとき、膝を曲げて足を床の上に保ちます。最大で「下げる量の上限」まで。坂や地面の凹凸はそのままにします。");
-			Check("Raise hips of kneeling actors", "膝立ちの側の腰を上げる", "kneellift", &g_cfg.kneelLift);
-			BeginDisabled(!g_cfg.kneelLift);
-			Slider("Kneeling actor's share", "膝立ち側の分担", "kneelshare", &g_cfg.kneelRiseShare, 0.05f, 0.95f);
-			Slider("Max raise", "上げる量の上限", "maxrise", &g_cfg.maxKneelRise, 0.0f, 40.0f, "%.0f");
-			EndDisabled();
-			Slider("Kiss: max tiptoe", "キス：背伸びの上限", "tiptoe", &g_cfg.tiptoeMax, 0.0f, 10.0f, "%.1f");
-			Help("When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.",
-				"立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。0でオフ。");
-			BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
-			Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
-			EndDisabled();
-			Slider("Spread the feet: share", "足を開く：分担", "spreadshare", &g_cfg.spreadShare, 0.0f, 0.9f);
-			Help("A standing actor that is lowered also spreads its feet outward instead of only bending the knees, the way people stand wider to get down to a shorter partner. Share of the lowering done by the wider stance (0.4 = 40%). 0 = off.",
-				"下げられる立ち姿勢の側は、膝を曲げるだけでなく足を外に開いて腰を下げます（背の低い相手に合わせて足幅を広げる立ち方）。下げる分のうち、足を開いて受け持つ割合です（0.4 = 40%）。0でオフ。");
-			BeginDisabled(g_cfg.spreadShare <= 0.0f);
-			Slider("Spread the feet: max stance angle", "足を開く：開く角度の上限", "spreadangle", &g_cfg.spreadMaxAngle, 0.0f, 35.0f, "%.0f");
-			Slider("Spread the feet: knees alone up to", "足を開く：膝だけで下げる量", "spreadmin", &g_cfg.spreadMinDrop, 0.0f, 20.0f, "%.1f");
-			Help("Small lowerings are done by the knees alone up to this far (x height); the feet spread only for the part beyond it. A foot never moves onto a partner's foot or calf.",
-				"この量（身長倍）までの小さな下げは膝だけで行い、それを超えた分だけ足を開きます。相手の足やふくらはぎの上には足を動かしません。");
-			EndDisabled();
-			Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
-			Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
-				"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
-			EndDisabled();
+			if (Section("Leg IK", "脚のIK", "secleg", g_cfg.legIK)) {
+				BeginDisabled(!g_cfg.legIK);
+				Check("Keep feet on the floor", "足を床の上に保つ", "keepfeet", &g_cfg.keepFeetOnFloor);
+				Help("When a standing actor was placed lower than its partner (OStim's alignment menu, SexLab's position adjust) and its feet would sink into the floor, the knees bend so the feet stay on the floor. Up to Max lowering. Slopes and uneven ground are left as they are.",
+					"立っている側が相手より低く置かれていて（OStimのアライメント、SexLabの位置調整）、足が床に沈むとき、膝を曲げて足を床の上に保ちます。最大で「下げる量の上限」まで。坂や地面の凹凸はそのままにします。");
+				Check("Raise hips of kneeling actors", "膝立ちの側の腰を上げる", "kneellift", &g_cfg.kneelLift);
+				BeginDisabled(!g_cfg.kneelLift);
+				Slider("Kneeling actor's share", "膝立ち側の分担", "kneelshare", &g_cfg.kneelRiseShare, 0.05f, 0.95f);
+				Slider("Max raise", "上げる量の上限", "maxrise", &g_cfg.maxKneelRise, 0.0f, 40.0f, "%.0f");
+				EndDisabled();
+				BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
+				Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
+				EndDisabled();
+				Slider("Spread the feet: share", "足を開く：分担", "spreadshare", &g_cfg.spreadShare, 0.0f, 0.9f);
+				Help("A standing actor that is lowered also spreads its feet outward instead of only bending the knees, the way people stand wider to get down to a shorter partner. Share of the lowering done by the wider stance (0.4 = 40%). 0 = off.",
+					"下げられる立ち姿勢の側は、膝を曲げるだけでなく足を外に開いて腰を下げます（背の低い相手に合わせて足幅を広げる立ち方）。下げる分のうち、足を開いて受け持つ割合です（0.4 = 40%）。0でオフ。");
+				BeginDisabled(g_cfg.spreadShare <= 0.0f);
+				Slider("Spread the feet: max stance angle", "足を開く：開く角度の上限", "spreadangle", &g_cfg.spreadMaxAngle, 0.0f, 35.0f, "%.0f");
+				Slider("Spread the feet: knees alone up to", "足を開く：膝だけで下げる量", "spreadmin", &g_cfg.spreadMinDrop, 0.0f, 20.0f, "%.1f");
+				Help("Small lowerings are done by the knees alone up to this far (x height); the feet spread only for the part beyond it. A foot never moves onto a partner's foot or calf.",
+					"この量（身長倍）までの小さな下げは膝だけで行い、それを超えた分だけ足を開きます。相手の足やふくらはぎの上には足を動かしません。");
+				EndDisabled();
+				Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
+				Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
+					"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
+				EndDisabled();
+			}
 
-			SeparatorText(T("Arm IK", "腕のIK"));
-			Check("Make touching hands reach", "触る手を相手に届かせる", "armik", &g_cfg.armIK);
-			BeginDisabled(!g_cfg.armIK);
-			Slider("Touch distance", "触っているとみなす距離", "reach", &g_cfg.handReach, 1.0f, 50.0f, "%.0f");
-			Slider("Max hand shift", "手の移動の上限", "maxshift", &g_cfg.maxHandShift, 0.0f, 80.0f, "%.0f");
-			Check("Hands follow manual alignment", "手動で位置調整しても手を離さない", "followmove", &g_cfg.followManualMove);
-			Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
-				"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。");
-			Slider("Max wrist bend (deg)", "手首の曲がりの上限（度）", "wrist", &g_cfg.maxWristAngle, 0.0f, 180.0f, "%.0f");
-			Slider("Elbow swivel (deg)", "肘の回転（度）", "swivel", &g_cfg.elbowSwivel, 0.0f, 120.0f, "%.0f");
-			Slider("Upper-body lean", "上半身の傾き", "lean", &g_cfg.spineLean, 0.0f, 1.0f);
-			Slider("Max lean (deg)", "傾きの上限（度）", "maxlean", &g_cfg.maxSpineLean, 0.0f, 60.0f, "%.0f");
-			Slider("Breast: hand up/down", "胸：手の位置（上下）", "breastup", &g_cfg.breastUp, -15.0f, 15.0f, "%.1f");
-			Help("Moves hands on breasts up (+) or down (-). Useful when the body has bigger breasts than the animation was made for.",
-				"胸に触れる手を上（＋）か下（－）にずらします。アニメの想定より胸が大きい体型のときに使います。");
-			Slider("Breast: hand forward/back", "胸：手の位置（前後）", "breastfwd", &g_cfg.breastForward, -15.0f, 15.0f, "%.1f");
-			Help("Moves hands on breasts away from (+) or toward (-) the chest.", "胸に触れる手を体から離す（＋）か、体に寄せる（－）方向にずらします。");
-			if (CollapsingHeader(L("Advanced", "詳細", "advarm").c_str())) {
+			if (Section("Arm IK", "腕のIK", "secarm", g_cfg.armIK)) {
+				BeginDisabled(!g_cfg.armIK);
+				Slider("Touch distance", "触っているとみなす距離", "reach", &g_cfg.handReach, 1.0f, 50.0f, "%.0f");
+				Slider("Max hand shift", "手の移動の上限", "maxshift", &g_cfg.maxHandShift, 0.0f, 80.0f, "%.0f");
+				Check("Hands follow manual alignment", "手動で位置調整しても手を離さない", "followmove", &g_cfg.followManualMove);
+				Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
+					"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。");
+				Slider("Max wrist bend (deg)", "手首の曲がりの上限（度）", "wrist", &g_cfg.maxWristAngle, 0.0f, 180.0f, "%.0f");
+				Slider("Elbow swivel (deg)", "肘の回転（度）", "swivel", &g_cfg.elbowSwivel, 0.0f, 120.0f, "%.0f");
+				Slider("Upper-body lean", "上半身の傾き", "lean", &g_cfg.spineLean, 0.0f, 1.0f);
+				Slider("Max lean (deg)", "傾きの上限（度）", "maxlean", &g_cfg.maxSpineLean, 0.0f, 60.0f, "%.0f");
 				Slider("Hand follows forearm", "手が前腕についていく割合", "follow", &g_cfg.wristFollow, 0.0f, 1.0f);
 				Slider("Wrist twist kept", "手首のひねりを残す割合", "wtwist", &g_cfg.wristTwist, 0.0f, 1.0f);
 				Help("0 = the hand turns around the forearm with it. 1 = the hand keeps the animation's twist (before 0.10.2).",
 					"0 = 手は前腕と一緒に回ります。1 = アニメのひねりを残します（0.10.2 より前の動作）。");
 				Slider("Let go distance (x touch distance)", "手を離す距離（触る距離の倍率）", "release", &g_cfg.handRelease, 1.0f, 3.0f, "%.2f");
-				Check("Skip arms whose meshes can't follow", "皮膚が追従できない腕には使わない", "skipskin", &g_cfg.skipUnboundSkin);
-				Help("Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",
-					"一部のメッシュ（バニラの男性の体、バニラの手、多くのバニラの服）は、前腕や指の皮膚が腕IKについてこられず、引き伸ばされて裂けます。その腕には腕IKを使いません。");
 				Slider("Hand smoothing (s)", "手のなめらかさ（秒）", "handsmooth", &g_cfg.handSmoothSeconds, 0.0f, 1.0f);
+				EndDisabled();
 			}
-			EndDisabled();
 
-			SeparatorText(T("Neck IK", "首のIK"));
-			Check("Turn the head so mouths meet", "首と頭を回して口を届かせる", "neckik", &g_cfg.neckIK);
-			Help("When the body correction can't line up the mouths (for example a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches. The player's head is never turned in VR.",
-				"体全体の補正だけでは口が合わないとき（セックス中のキスなど、腰が優先されるステージ）、首と頭を回して口を届かせます。VRではプレイヤーの頭は動かしません。");
-			BeginDisabled(!g_cfg.neckIK);
-			Check("Also other mouth actions (oral, nipples ...)", "キス以外の口の動作にも使う（オーラル、乳首など）", "neckall", &g_cfg.neckAllMouth);
-			Slider("Max neck/head turn (deg)", "首と頭の回転の上限（度）", "neckmax", &g_cfg.neckMaxAngle, 0.0f, 60.0f, "%.0f");
-			Slider("Touch distance", "触れているとみなす距離", "neckreach", &g_cfg.neckReach, 1.0f, 50.0f, "%.0f");
-			if (CollapsingHeader(L("Advanced", "詳細", "advneck").c_str())) {
+			if (Section("Neck IK", "首のIK", "secneck", g_cfg.neckIK)) {
+				BeginDisabled(!g_cfg.neckIK);
+				Slider("Max neck/head turn (deg)", "首と頭の回転の上限（度）", "neckmax", &g_cfg.neckMaxAngle, 0.0f, 60.0f, "%.0f");
+				Slider("Touch distance", "触れているとみなす距離", "neckreach", &g_cfg.neckReach, 1.0f, 50.0f, "%.0f");
 				Slider("Neck smoothing (s)", "首のなめらかさ（秒）", "necksmooth", &g_cfg.neckSmoothSeconds, 0.0f, 1.0f);
 				Slider("Upright: head above pelvis", "上体が起きているとみなす頭と腰の高さの差", "neckupright", &g_cfg.neckUpright, 0.0f, 80.0f, "%.0f");
 				Slider("Face down below", "顔が下向きとみなす値", "neckfacedown", &g_cfg.neckFaceDown, -1.0f, 1.0f, "%.2f");
 				Slider("Resting head height", "頭が床についているとみなす高さ", "neckrest", &g_cfg.neckHeadRest, 0.0f, 50.0f, "%.0f");
 				Help("Actors on the floor are turned when they sit up (head this far above the pelvis) or lie face down over the partner with the head off the floor. Lying on the back, side or front with the head on the floor, the head is left alone.",
 					"床にいる人は、上体が起きているとき（頭が腰よりこの値以上高い）か、相手に覆いかぶさって顔が下を向き、頭が床から離れているときだけ首を回します。仰向け・横向き・うつ伏せで頭が床についているときは動かしません。");
+				EndDisabled();
 			}
-			EndDisabled();
 
-			SeparatorText(T("Creatures", "クリーチャー"));
-			Check("Align creature scenes", "クリーチャーとのシーンも補正する", "creatures", &g_cfg.creatures);
-			Help("The creature is never moved or bent; only the human actors adapt to it (body, legs, hands). Off = creature scenes are left alone.",
-				"クリーチャー側は動かさず、曲げもしません。人間側だけをクリーチャーに合わせます（体・脚・手）。オフにすると、クリーチャーとのシーンは何もしません。");
-			BeginDisabled(!g_cfg.creatures);
-			{
+			if (Section("Creatures", "クリーチャー", "seccreature", g_cfg.creatures)) {
+				BeginDisabled(!g_cfg.creatures);
 				int hm = g_cfg.creatureHeight;
 				const char* items[] = { T("Animation reference (1.0)", "アニメの基準（1.0）"), T("Measured skeleton scale", "スケルトンの実際の大きさ") };
 				if (Combo(L("Creature height", "クリーチャーの大きさ", "crheight").c_str(), &hm, items, 2)) {
@@ -542,35 +630,27 @@ namespace OAA::UI
 				}
 				Help("Reference: the creature counts as the size the animation was made for (safe default). Measured: a scaled creature is corrected for too.",
 					"基準：クリーチャーはアニメが想定した大きさとみなします（安全な標準）。実際の大きさ：拡大・縮小されたクリーチャーの分も補正します。");
+				EndDisabled();
 			}
-			EndDisabled();
 
-			SeparatorText(T("Furniture", "家具"));
-			Check("Align furniture scenes", "家具のシーンも補正する", "furniture", &g_cfg.furniture);
-			Help("OStim scenes on beds, chairs, benches, tables and walls. Per furniture type settings are in anchors.json (\"furniture\").",
-				"ベッド・椅子・ベンチ・テーブル・壁などを使うOStimのシーンです。家具の種類ごとの設定は anchors.json の \"furniture\" にあります。");
-			BeginDisabled(!g_cfg.furniture);
-			EnumCombo("Measure the surface", "面の高さを測る", "probe", &g_cfg.surfaceProbe,
-				{ { "Off", "測らない" }, { "Furniture scenes", "家具のシーンで" }, { "Every scene (experimental)", "すべてのシーンで（試験的）" } });
-			Help("Finds the seat, bed or table top under the body with the game's collision. Actors sitting or lying on it are not pushed down into it, and bodies that sank into it are lifted out.",
-				"体の下にある座面・ベッド・天板の高さを、ゲームの当たり判定で調べます。その上に座っている・寝ている人を押し下げないようにし、沈み込んだ体は持ち上げます。");
-			BeginDisabled(g_cfg.surfaceProbe == 0);
-			Slider("Max lift", "持ち上げる量の上限", "maxlift", &g_cfg.maxLift, 0.0f, 40.0f, "%.0f");
-			if (CollapsingHeader(L("Advanced", "詳細", "advfurn").c_str())) {
+			if (Section("Furniture", "家具", "secfurn", g_cfg.furniture)) {
+				BeginDisabled(!g_cfg.furniture);
+				EnumCombo("Measure the surface", "面の高さを測る", "probe", &g_cfg.surfaceProbe,
+					{ { "Off", "測らない" }, { "Furniture scenes", "家具のシーンで" }, { "Every scene (experimental)", "すべてのシーンで（試験的）" } });
+				Help("Finds the seat, bed or table top under the body with the game's collision. Actors sitting or lying on it are not pushed down into it, and bodies that sank into it are lifted out.",
+					"体の下にある座面・ベッド・天板の高さを、ゲームの当たり判定で調べます。その上に座っている・寝ている人を押し下げないようにし、沈み込んだ体は持ち上げます。");
+				BeginDisabled(g_cfg.surfaceProbe == 0);
+				Slider("Max lift", "持ち上げる量の上限", "maxlift", &g_cfg.maxLift, 0.0f, 40.0f, "%.0f");
 				Slider("Resting: pelvis/chest above the surface", "座っている判定：面から骨盤・胸までの高さ", "rest", &g_cfg.restHeight, 0.0f, 40.0f, "%.0f");
 				Slider("Body clearance", "体と面の間隔", "bodyclear", &g_cfg.bodyClearance, 0.0f, 20.0f, "%.1f");
 				Help("A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.",
 					"骨盤・胸のボーンと下の面がこれより近いと、沈み込んでいるとみなして持ち上げます。大きくすると、早めに持ち上げます。");
 				Slider("Knee clearance", "膝と面の間隔", "kneeclear", &g_cfg.kneeClearance, 0.0f, 20.0f, "%.1f");
+				EndDisabled();
+				EndDisabled();
 			}
-			EndDisabled();
-			EndDisabled();
 
-			if (SexLab::IsConnected()) {
-				SeparatorText("SexLab");
-				Check("Align SexLab scenes", "SexLabのシーンも補正する", "sexlab", &g_cfg.sexlab);
-				Help("SexLab only tags whole animations (Vaginal, Oral, Kissing...), without saying who does what in which stage. The rules are guessed from the tags and the position genders; of each guess only the pairing whose body parts the animation really brings together is used.",
-					"SexLabのアニメにはタグ（Vaginal、Oral、Kissingなど）しかなく、ステージごとに誰が何をしているかの情報がありません。タグとポジションの性別から補正ルールを推測し、その中からアニメで実際に近づいている部位の組み合わせだけを使います。");
+			if (SexLab::IsConnected() && Section("SexLab", "SexLab", "secsexlab", g_cfg.sexlab)) {
 				BeginDisabled(!g_cfg.sexlab);
 				Check("Hand tags bend arms (handjob, fingering)", "手のタグで腕を曲げる（Handjob、Fingering）", "sexlabhands", &g_cfg.sexlabHands);
 				Help("Arm IK for hand tags. The hand only moves when it is already near the part in the animation.", "手のタグで腕のIKを使います。アニメで手がその部位の近くにある場合だけ動きます。");
@@ -584,134 +664,162 @@ namespace OAA::UI
 				}
 				EndDisabled();
 			}
-			if (PPA::Loaded()) {
-				SeparatorText("PPA");
+			if (PPA::Loaded() && Section("PPA", "PPA", "secppa")) {
 				Check("Penis anchor at the base", "ペニスの基準を根元にする", "ppabase", &g_cfg.ppaPenisBase);
 				Help("PPA bends the shaft toward the hole it picked, so its bones no longer show where the animation put the penis. The base bone (GenitalsBase) still does.",
 					"PPAは選んだ穴に向けて竿を曲げるので、竿のボーンはアニメ本来のペニスの位置を表さなくなります。根元のボーン（GenitalsBase）はアニメの位置のままです。");
 			}
 
-			if (CollapsingHeader(L("Test scene", "テスト用シーン", "test").c_str())) {
-				static int pick = 0;
-				const auto& choices = TestScene::Choices();
-				std::vector<const char*> names;
-				for (const auto& c : choices) {
-					names.push_back(T(c.en, c.ja));
-				}
-				Combo(L("Creature", "クリーチャー", "testpick").c_str(), &pick, names.data(), static_cast<int>(names.size()));
-				if (Button(L("Spawn next to me", "目の前に出す", "testspawn").c_str())) {
-					TestScene::Spawn(pick);
-				}
-				if (Bridge::IsConnected()) {
-					SameLine();
-					if (Button(L("Start scene", "シーン開始", "teststart").c_str())) {
-						TestScene::Start(TestScene::Framework::kOStim);
-					}
-					SameLine();
-					if (Button(L("Start on furniture", "家具でシーン開始", "teststartfurn").c_str())) {
-						TestScene::StartOnFurniture();
-					}
-				}
-				if (Bridge::IsConnected()) {
-					// start straight at a given OStim scene (stages that are hard to navigate to)
-					static char ostimScene[96] = "";
-					static int preset = 0;
-					static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
-						"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss" };
-					if (Combo(L("OStim scene preset (kisses, carrying)", "OStimシーンのプリセット（キス・抱き上げ）", "ostimpreset").c_str(), &preset, kPresets, 8) && preset > 0) {
-						strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
-					}
-					InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
-					if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
-						TestScene::Start(TestScene::Framework::kOStim, ostimScene);
-					}
-					SameLine();
-					if (Button(L("Warp to it (Papyrus)", "このシーンへワープ（Papyrus）", "testwarp").c_str()) && ostimScene[0]) {
-						TestScene::Warp(ostimScene, false);
-					}
-					SameLine();
-					if (Button(L("Warp and end at once", "ワープして即終了", "testwarpstop").c_str()) && ostimScene[0]) {
-						TestScene::Warp(ostimScene, true);
-					}
-					Help("Starts OStim directly at this scene id (the scene file name without .json), with the same partner as \"Start scene\". The male is put in the male slot.",
-						"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");
-					Help("Warp: changes the running player scene to this id through Papyrus OThread.WarpTo, the way other mods do. Warp and end at once: also calls OThread.Stop right after (stress test for scene changes and scene end overlapping). Wait ~15 s after \"Start this OStim scene\": until then the test keeps warping back to the start scene.",
-						"ワープ：実行中のプレイヤーのシーンを、他のMODと同じくPapyrusの OThread.WarpTo でこのIDに切り替えます。ワープして即終了：直後に OThread.Stop も呼びます（シーン切り替えと終了が重なる場合の負荷テスト）。「このOStimシーンで開始」の後は15秒ほど待ってください。それまではテストが開始シーンへ戻します。");
-				}
-				static std::string slAnim;  // picked SexLab animation (empty = random)
-				if (SexLab::IsConnected()) {
-					SameLine();
-					if (Button(L("Start SexLab scene", "SexLabシーン開始", "teststartsl").c_str())) {
-						TestScene::Start(TestScene::Framework::kSexLab, slAnim);
-					}
+			Footer();
+		}
+
+		void RenderTestScene()
+		{
+			static int pick = 0;
+			const auto& choices = TestScene::Choices();
+			std::vector<const char*> names;
+			for (const auto& c : choices) {
+				names.push_back(T(c.en, c.ja));
+			}
+			Combo(L("Creature", "クリーチャー", "testpick").c_str(), &pick, names.data(), static_cast<int>(names.size()));
+			if (Button(L("Spawn next to me", "目の前に出す", "testspawn").c_str())) {
+				TestScene::Spawn(pick);
+			}
+			if (Bridge::IsConnected()) {
+				SameLine();
+				if (Button(L("Start scene", "シーン開始", "teststart").c_str())) {
+					TestScene::Start(TestScene::Framework::kOStim);
 				}
 				SameLine();
-				if (Button(L("Remove spawned", "出したものを消す", "testclean").c_str())) {
-					TestScene::Cleanup();
+				if (Button(L("Start on furniture", "家具でシーン開始", "teststartfurn").c_str())) {
+					TestScene::StartOnFurniture();
 				}
-				Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. Furniture: the one under the crosshair, else the nearest within ~10 m (select the partner in the console first, then look at the furniture).",
-					"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「照準の先のアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」→「近くのNPC」の順に選びます。家具は「照準の先の家具」→「10mほど以内でいちばん近い家具」の順です（相手をコンソールで選んでから、家具を見てください）。");
-				if (SexLab::IsConnected()) {
-					static char filter[64] = "";
-					static std::vector<SexLab::AnimInfo> anims;
-					static bool requested = false;
-					if (Button(L("Load SexLab animations", "SexLabのアニメ一覧を読み込む", "slanimload").c_str())) {
-						TestScene::LoadSexLabAnimations();
-						anims.clear();
-						requested = true;
+			}
+			if (Bridge::IsConnected()) {
+				// start straight at a given OStim scene (stages that are hard to navigate to)
+				static char ostimScene[96] = "";
+				static int preset = 0;
+				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
+					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss" };
+				if (Combo(L("OStim scene preset (kisses, carrying)", "OStimシーンのプリセット（キス・抱き上げ）", "ostimpreset").c_str(), &preset, kPresets, 8) && preset > 0) {
+					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
+				}
+				InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
+				if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
+					TestScene::Start(TestScene::Framework::kOStim, ostimScene);
+				}
+				SameLine();
+				if (Button(L("Warp to it (Papyrus)", "このシーンへワープ（Papyrus）", "testwarp").c_str()) && ostimScene[0]) {
+					TestScene::Warp(ostimScene, false);
+				}
+				SameLine();
+				if (Button(L("Warp and end at once", "ワープして即終了", "testwarpstop").c_str()) && ostimScene[0]) {
+					TestScene::Warp(ostimScene, true);
+				}
+				Help("Starts OStim directly at this scene id (the scene file name without .json), with the same partner as \"Start scene\". The male is put in the male slot.",
+					"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");
+				Help("Warp: changes the running player scene to this id through Papyrus OThread.WarpTo, the way other mods do. Warp and end at once: also calls OThread.Stop right after (stress test for scene changes and scene end overlapping). Wait ~15 s after \"Start this OStim scene\": until then the test keeps warping back to the start scene.",
+					"ワープ：実行中のプレイヤーのシーンを、他のMODと同じくPapyrusの OThread.WarpTo でこのIDに切り替えます。ワープして即終了：直後に OThread.Stop も呼びます（シーン切り替えと終了が重なる場合の負荷テスト）。「このOStimシーンで開始」の後は15秒ほど待ってください。それまではテストが開始シーンへ戻します。");
+			}
+			static std::string slAnim;  // picked SexLab animation (empty = random)
+			if (SexLab::IsConnected()) {
+				SameLine();
+				if (Button(L("Start SexLab scene", "SexLabシーン開始", "teststartsl").c_str())) {
+					TestScene::Start(TestScene::Framework::kSexLab, slAnim);
+				}
+			}
+			SameLine();
+			if (Button(L("Remove spawned", "出したものを消す", "testclean").c_str())) {
+				TestScene::Cleanup();
+			}
+			Help("Close the menu after pressing a button; it runs when the game resumes. Partner: the actor selected in the console, else the actor under the crosshair, else the creature spawned last, else the nearest creature, else the nearest NPC. Furniture: the one under the crosshair, else the nearest within ~10 m (select the partner in the console first, then look at the furniture).",
+				"ボタンを押したらメニューを閉じてください。ゲームに戻った時点で実行されます。相手は「コンソールで選んだアクター」→「照準の先のアクター」→「最後に出したクリーチャー」→「近くのクリーチャー」→「近くのNPC」の順に選びます。家具は「照準の先の家具」→「10mほど以内でいちばん近い家具」の順です（相手をコンソールで選んでから、家具を見てください）。");
+			if (SexLab::IsConnected()) {
+				static char filter[64] = "";
+				static std::vector<SexLab::AnimInfo> anims;
+				static bool requested = false;
+				if (Button(L("Load SexLab animations", "SexLabのアニメ一覧を読み込む", "slanimload").c_str())) {
+					TestScene::LoadSexLabAnimations();
+					anims.clear();
+					requested = true;
+				}
+				if (requested && anims.empty()) {
+					anims = SexLab::Animations();  // filled by the main-thread task a frame later
+				}
+				SameLine();
+				SetNextItemWidth(200.0f);
+				InputText(L("Filter (name or tag)", "絞り込み（名前・タグ）", "slanimfilter").c_str(), filter, sizeof(filter));
+				std::string f = filter;
+				std::ranges::transform(f, f.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				auto lower = [](std::string s) {
+					std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					return s;
+				};
+				const std::string randomLabel = T("(random: SexLab picks)", "（ランダム：SexLabが選ぶ）");
+				static std::string slAnimLabel;  // display name of slAnim (P+: slAnim is the scene id)
+				if (BeginCombo(L("Animation", "アニメ", "slanimpick").c_str(), slAnim.empty() ? randomLabel.c_str() : slAnimLabel.c_str())) {
+					if (Selectable(randomLabel.c_str(), slAnim.empty())) {
+						slAnim.clear();
+						slAnimLabel.clear();
 					}
-					if (requested && anims.empty()) {
-						anims = SexLab::Animations();  // filled by the main-thread task a frame later
-					}
-					SameLine();
-					SetNextItemWidth(200.0f);
-					InputText(L("Filter (name or tag)", "絞り込み（名前・タグ）", "slanimfilter").c_str(), filter, sizeof(filter));
-					std::string f = filter;
-					std::ranges::transform(f, f.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-					auto lower = [](std::string s) {
-						std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-						return s;
-					};
-					const std::string randomLabel = T("(random: SexLab picks)", "（ランダム：SexLabが選ぶ）");
-					static std::string slAnimLabel;  // display name of slAnim (P+: slAnim is the scene id)
-					if (BeginCombo(L("Animation", "アニメ", "slanimpick").c_str(), slAnim.empty() ? randomLabel.c_str() : slAnimLabel.c_str())) {
-						if (Selectable(randomLabel.c_str(), slAnim.empty())) {
-							slAnim.clear();
-							slAnimLabel.clear();
+					int shown = 0;
+					for (const auto& a : anims) {
+						if (a.actors != 2 || !a.enabled) {
+							continue;
 						}
-						int shown = 0;
-						for (const auto& a : anims) {
-							if (a.actors != 2 || !a.enabled) {
-								continue;
-							}
-							if (!f.empty() && lower(a.name).find(f) == std::string::npos && lower(a.tags).find(f) == std::string::npos) {
-								continue;
-							}
-							if (++shown > 300) {
-								TextDisabled("%s", T("... (narrow the filter)", "…（絞り込んでください）"));
-								break;
-							}
-							const auto& key = a.id.empty() ? a.name : a.id;
-							const auto label = std::format("{}{}##{}", a.creature ? "[C] " : "", a.name, key);
-							if (Selectable(label.c_str(), slAnim == key)) {
-								slAnim = key;
-								slAnimLabel = a.name;
-							}
-							if (IsItemHovered() && !a.tags.empty()) {
-								SetTooltip("%s", a.tags.c_str());
-							}
+						if (!f.empty() && lower(a.name).find(f) == std::string::npos && lower(a.tags).find(f) == std::string::npos) {
+							continue;
 						}
-						EndCombo();
+						if (++shown > 300) {
+							TextDisabled("%s", T("... (narrow the filter)", "…（絞り込んでください）"));
+							break;
+						}
+						const auto& key = a.id.empty() ? a.name : a.id;
+						const auto label = std::format("{}{}##{}", a.creature ? "[C] " : "", a.name, key);
+						if (Selectable(label.c_str(), slAnim == key)) {
+							slAnim = key;
+							slAnimLabel = a.name;
+						}
+						if (IsItemHovered() && !a.tags.empty()) {
+							SetTooltip("%s", a.tags.c_str());
+						}
 					}
-					Help("Press 'Load' once (if the list stays empty, close and reopen the menu). Only enabled 2-actor animations are listed; [C] = creature. The partner must fit the animation, or SexLab refuses or picks another.",
-						"最初に「読み込む」を押してください（一覧が空のままなら、メニューを一度閉じて開き直してください）。有効な2人用のアニメだけを表示します。[C] はクリーチャー用です。相手がアニメに合わないと、SexLabは開始を拒否するか別のアニメを選びます。");
-					if (requested) {
-						TextDisabled("%s", std::format("{} {}", anims.size(), T("animations loaded", "件のアニメを読み込み済み")).c_str());
-					}
+					EndCombo();
 				}
-				if (const auto st = TestScene::Status(); !st.empty()) {
-					TextDisabled("%s", st.c_str());
+				Help("Press 'Load' once (if the list stays empty, close and reopen the menu). Only enabled 2-actor animations are listed; [C] = creature. The partner must fit the animation, or SexLab refuses or picks another.",
+					"最初に「読み込む」を押してください（一覧が空のままなら、メニューを一度閉じて開き直してください）。有効な2人用のアニメだけを表示します。[C] はクリーチャー用です。相手がアニメに合わないと、SexLabは開始を拒否するか別のアニメを選びます。");
+				if (requested) {
+					TextDisabled("%s", std::format("{} {}", anims.size(), T("animations loaded", "件のアニメを読み込み済み")).c_str());
 				}
+			}
+			if (const auto st = TestScene::Status(); !st.empty()) {
+				TextDisabled("%s", st.c_str());
+			}
+		}
+
+		void __stdcall RenderExtra()
+		{
+			SaveIfDirty(false);
+
+			SeparatorText(T("Special cases", "例外対応"));
+			PushTextWrapPos(0.0f);
+			TextDisabled("%s", T("Switches for particular animations or bodies. Change them only when such a case looks wrong.",
+								   "特定のアニメや体型のためのスイッチです。その場合の見た目がおかしいときだけ変えてください。"));
+			PopTextWrapPos();
+			Check("Respect heights set by the scene", "シーンが指定した身長差を活かす", "scenescale", &g_cfg.sceneScale);
+			Help("Some OStim scenes are made for a height difference (e.g. OARE Size Difference) and say so in the scene file (\"scale\"). With this on, that difference is kept and only the rest is corrected.",
+				"OStimのシーンには身長差を前提に作られ、シーンファイルにそれを書いているものがあります（\"scale\"、例：OARE Size Difference）。オンにすると、その身長差はそのまま残し、残りの差だけを補正します。");
+			Check("Align carried actors in stages without contact", "接触の指定がない抱き上げステージも合わせる", "carry", &g_cfg.carryFallback);
+			Help("Some carrying stages declare no contact at all (e.g. OARE Princess Carry Embrace), so a taller carried actor floats above a shorter carrier's arms. With this on, the carried actor is aligned to the carrier's arms.",
+				"抱き上げのステージには接触の指定が何もないものがあります（例：OARE Princess Carry Embrace）。そのままでは、背の高い人を背の低い人が抱くと腕の上に浮きます。オンにすると、抱かれている側を抱く側の腕に合わせます。");
+			BeginDisabled(!g_cfg.armIK);
+			Check("Skip arms whose meshes can't follow", "皮膚が追従できない腕には使わない", "skipskin", &g_cfg.skipUnboundSkin);
+			Help("Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",
+				"一部のメッシュ（バニラの男性の体、バニラの手、多くのバニラの服）は、前腕や指の皮膚が腕IKについてこられず、引き伸ばされて裂けます。その腕には腕IKを使いません。");
+			EndDisabled();
+
+			if (CollapsingHeader(L("Test scene", "テスト用シーン", "test").c_str())) {
+				RenderTestScene();
 			}
 
 			SeparatorText(T("Other", "その他"));
@@ -729,8 +837,7 @@ namespace OAA::UI
 				Aligner::Get().ApplySettings(g_cfg);
 				LoadLanguageFiles();
 			}
-			TextDisabled("%s", T("Changes apply immediately and are saved to OStimAnchorAlign.ini.",
-								   "変更はすぐに反映され、OStimAnchorAlign.ini に保存されます。"));
+			Footer();
 		}
 
 		// key capture for the hotkey button
@@ -767,6 +874,7 @@ namespace OAA::UI
 				if (!g_dirty) {
 					g_cfg = Settings::Load();  // pick up manual INI edits
 				}
+				SyncPageNames();
 			}
 		}
 	}
@@ -779,8 +887,13 @@ namespace OAA::UI
 		}
 		g_cfg = Settings::Load();
 		LoadLanguageFiles();
-		SKSEMenuFramework::SetSection("OStim Anchor Align");
-		SKSEMenuFramework::AddSectionItem("Settings", Render);
+		SKSEMenuFramework::SetSection(kSection);
+		// registered in English (the game language may not be known yet); SyncPageNames relabels them when the menu opens
+		constexpr SKSEMenuFramework::Model::RenderFunction renders[] = { RenderBasic, RenderScenes, RenderAdvanced, RenderExtra };
+		for (std::size_t i = 0; i < std::size(kPages); ++i) {
+			g_pageNames[i] = kPages[i].en;
+			SKSEMenuFramework::AddSectionItem(g_pageNames[i], renders[i]);
+		}
 		SKSEMenuFramework::AddInputEvent(OnInput);
 		SKSEMenuFramework::AddEvent(OnEvent, 0.0f);
 		g_registered = true;
