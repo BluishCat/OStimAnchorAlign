@@ -224,6 +224,7 @@ namespace OAA
 			bool kneelingLatch = false;
 			bool lying = false;          // pelvis or chest on the floor
 			bool lyingLatch = false;
+			float latchWrongFor = 0.0f;  // seconds the pose has clearly contradicted the latched class
 			float kneelRiseMax = 0.0f;   // how far the hips can rise before the thighs are upright
 			// surface probe (collision under the bones): world z of the surface under each of
 			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window
@@ -232,6 +233,8 @@ namespace OAA
 			bool probed = false;
 			bool seated = false;         // resting on a raised surface (chair, bed, table); counted as lying
 			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
+			float liftShared = 0.0f;     // part of lift taken from a lifted partner ([Furniture] bLiftPartners)
+			bool onFurniture = false;    // a foot or knee rests on the scene's furniture (probe)
 			std::string heights;         // classification inputs relative to the scene base (log)
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
 			// [LegIK] bKeepFeetOnFloor: floor (collision) under each foot, probed when the actor moved
@@ -312,6 +315,7 @@ namespace OAA
 			Anchors::FurniturePolicy furniturePolicy;
 			RE::ObjectRefHandle furniture;
 			uint32_t probeFrame = 0;
+			int remeasured = 0;  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;
 			bool stageWasReady = false;

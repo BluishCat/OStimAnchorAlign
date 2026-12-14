@@ -93,6 +93,7 @@ namespace OAA
 		float bodyClearance = 6.0f;     // pelvis/chest bone at least this far (x scale) above the surface, or the body is lifted
 		float kneeClearance = 3.0f;     // ... knee bone of a kneeling actor
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
+		bool liftPartners = true;       // partners touching a lifted body go up with it
 		bool verbose = false;
 		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage
 		bool vrMovePlayer = false;  // opt in to VRIK locked-body alignment

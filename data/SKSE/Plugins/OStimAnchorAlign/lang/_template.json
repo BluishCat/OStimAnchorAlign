@@ -137,6 +137,8 @@
     "Every scene (experimental)": "Every scene (experimental)",
     "Finds the seat, bed or table top under the body with the game's collision. Actors sitting or lying on it are not pushed down into it, and bodies that sank into it are lifted out.": "Finds the seat, bed or table top under the body with the game's collision. Actors sitting or lying on it are not pushed down into it, and bodies that sank into it are lifted out.",
     "Max lift": "Max lift",
+    "Lift partners along": "Lift partners along",
+    "When a body is lifted out of the bed, the partners touching it (lying on top, kneeling behind) go up by the same amount, so the bodies don't go into each other. Actors standing on the floor beside the bed follow through the usual rules.": "When a body is lifted out of the bed, the partners touching it (lying on top, kneeling behind) go up by the same amount, so the bodies don't go into each other. Actors standing on the floor beside the bed follow through the usual rules.",
     "Resting: pelvis/chest above the surface": "Resting: pelvis/chest above the surface",
     "Body clearance": "Body clearance",
     "A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.": "A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.",

@@ -593,12 +593,14 @@ namespace OAA
 		state.samples = 0;
 		state.sampleLogged = false;
 		state.vrPlacementLogged = false;
+		state.remeasured = 0;
 		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
 			a.groundedLatch = false;
 			a.kneelingLatch = false;
 			a.lyingLatch = false;
+			a.latchWrongFor = 0.0f;
 			a.seated = false;
 		}
 
@@ -1999,6 +2001,12 @@ namespace OAA
 			a_state.failReason = "no actors";
 			return false;
 		}
+		// the scene's furniture as the probe names a hit on it ("<form id> furniture ...")
+		std::string furnPrefix;
+		if (const auto furn = a_state.furniture.get()) {
+			furnPrefix = std::format("{:08X}", furn->GetFormID());
+		}
+		std::string remeasure;  // why this stage's measurement starts over (latched transition pose)
 
 		// NSFW Scene Tilt: inside its tilted stage we solve in stage space and NST owns the NPC node
 		// (our offset goes through its API). While it sets the stage up, nothing is written.
@@ -2344,6 +2352,21 @@ namespace OAA
 			if (settled) {
 				a.kneelingLatch = a.kneeling;
 			}
+			// The class latched right after fSettleSeconds can be the previous stage's pose still
+			// blending out (OStim's transition from a lying stage into all fours took ~1 s): pelvis
+			// and chest well above the surface while latched as lying, or the knees well off it while
+			// latched as kneeling. Held for a while, the stage is measured again from scratch.
+			{
+				// (margins over the class thresholds keep a body near the threshold from flipping; on all
+				// fours the player's pelvis was only 4.5 over fLyingHeight x scale)
+				const bool wrongLying = a.lyingLatch && !lyingNow && !seatedNow && std::min(pelvisZ, chestZ) > (cfg.lyingHeight + 3.0f) * a.height;
+				const bool wrongKneel = a.kneelingLatch && !kneelNow && kneeZ < 1e8f && kneeZ > (cfg.kneelHeight + 6.0f) * a.height;
+				a.latchWrongFor = settled && (wrongLying || wrongKneel) ? a.latchWrongFor + a_delta : 0.0f;
+				if (a.latchWrongFor > 0.3f && a_state.remeasured < 2 && a_state.timer < cfg.settleSeconds + cfg.sampleSeconds + 2.0f) {
+					remeasure = std::format("actor {} latched as {} but pelvis{:+.1f} chest{:+.1f} knee{:+.1f} above the surface", &a - a_state.actors.data(),
+						wrongLying ? "lying" : "kneeling", pelvisZ, chestZ, kneeZ);
+				}
+			}
 			if (a.probed) {
 				auto rel = [&](float v) { return std::isnan(v) || v > 1e8f ? "-"s : std::format("{:+.1f}", v - baseZ); };
 				float hipRel = std::numeric_limits<float>::quiet_NaN();
@@ -2356,6 +2379,18 @@ namespace OAA
 			// sunk into the surface (bed mattress higher than the marker, a larger body on a
 			// seat, ...): how far up the body has to go so the resting bones clear it
 			a.lift = 0.0f;
+			a.liftShared = 0.0f;
+			// feet or knees resting on the scene's furniture (not on the floor beside it): a partner
+			// lifted out of the bed takes this actor along too ([Furniture] bLiftPartners)
+			a.onFurniture = false;
+			if (probeOn && !furnPrefix.empty()) {
+				for (size_t k = 0; k < 4; ++k) {
+					const float s = surfaceAt(k);
+					if (!std::isnan(s) && !std::isnan(legAbs[k]) && legAbs[k] - s < cfg.groundedHeight * a.height && a.surfaceRef[k].starts_with(furnPrefix)) {
+						a.onFurniture = true;
+					}
+				}
+			}
 			if (probeOn && cfg.maxLift > 0.0f) {
 				float need = 0.0f;
 				auto check = [&](size_t k, float a_abs, float a_clearance) {
@@ -2398,6 +2433,19 @@ namespace OAA
 			}
 			hMin = std::min(hMin, a.height);
 			hMax = std::max(hMax, a.height);
+		}
+		if (!remeasure.empty()) {
+			++a_state.remeasured;
+			logger::info("thread {} node '{}': {} (a transition pose), measuring the stage again ({}/2)", a_state.threadID, a_state.nodeID, remeasure, a_state.remeasured);
+			a_state.timer = 0.0f;
+			a_state.samples = 0;
+			a_state.sampleLogged = false;
+			for (auto& x : a_state.actors) {
+				x.sampleSum = {};
+				x.groundedLatch = x.kneelingLatch = x.lyingLatch = false;
+				x.latchWrongFor = 0.0f;
+				x.seated = false;
+			}
 		}
 		{
 			// cast heights (OStim alignment style): a remembered override for this height
@@ -2629,6 +2677,58 @@ namespace OAA
 			}
 		}
 
+		// [Furniture] bLiftPartners: a body lifted out of the bed takes the partners it touches along
+		// (the actor on top, a partner kneeling behind). Their own bones may not touch the surface at
+		// all, so their own lift was 0: only the bottom actor went up and the bodies went into each
+		// other. Partners lying, kneeling or held off the surface share the largest lift of the actors
+		// they are tied to by a rule (everyone on the furniture when no rule is in use); an actor
+		// standing on the floor beside the furniture follows through the vertical rules below.
+		if (cfg.liftPartners && n > 1) {
+			auto shares = [&](size_t i) {
+				const auto& a = a_state.actors[i];
+				return !a.creature && !a.vrPinned && a.probed && (a.lying || a.kneeling || !a.grounded || a.onFurniture);
+			};
+			std::vector<float> lifts(n);
+			bool anyLift = false;
+			for (size_t i = 0; i < n; ++i) {
+				lifts[i] = a_state.actors[i].lift;
+				anyLift |= lifts[i] > 0.0f;
+			}
+			if (anyLift) {
+				std::vector<std::pair<size_t, size_t>> ties;
+				if (!rels.empty()) {
+					for (const auto& r : rels) {
+						ties.emplace_back(static_cast<size_t>(r.a), static_cast<size_t>(r.b));
+					}
+				} else {
+					for (size_t i = 0; i < n; ++i) {
+						for (size_t j = i + 1; j < n; ++j) {
+							ties.emplace_back(i, j);
+						}
+					}
+				}
+				for (size_t pass = 0; pass < n; ++pass) {
+					bool changed = false;
+					for (const auto [i, j] : ties) {
+						for (const auto [to, from] : { std::pair{ i, j }, std::pair{ j, i } }) {
+							if (lifts[from] > lifts[to] + 0.01f && shares(to)) {
+								lifts[to] = lifts[from];
+								changed = true;
+							}
+						}
+					}
+					if (!changed) {
+						break;
+					}
+				}
+				for (size_t i = 0; i < n; ++i) {
+					auto& a = a_state.actors[i];
+					a.liftShared = lifts[i] - a.lift;
+					a.lift = lifts[i];
+				}
+			}
+		}
+
 		// --- 3. weighted least squares for one offset per actor (Gauss-Seidel, per axis) ---
 		// mobility 0 = pinned on that axis; horizontal and vertical are handled separately so a
 		// grounded actor can still slide on the floor.
@@ -2731,7 +2831,9 @@ namespace OAA
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
 			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
-				if (a_state.actors[i].lying || a_state.actors[i].creature || a_state.actors[i].vrPinned) {
+				// (an actor standing / crouching on the bed keeps the lift it shares with its partner)
+				const auto& ai = a_state.actors[i];
+				if (ai.lying || ai.creature || ai.vrPinned || (ai.grounded && !ai.kneeling && ai.liftShared > 0.0f)) {
 					zFix[i] = rest(i);
 				}
 			}
@@ -2905,6 +3007,8 @@ namespace OAA
 				solved[i].z = a.lift;
 			} else if (a.kneeling) {
 				solved[i].z = std::max(solved[i].z, a.lift);
+			} else if (a.liftShared > 0.0f && (rels.empty() || a.grounded)) {
+				solved[i].z = std::max(solved[i].z, a.lift);  // along with a lifted partner (bLiftPartners)
 			}
 		}
 		for (size_t i = 0; i < n; ++i) {
@@ -3265,7 +3369,7 @@ namespace OAA
 					s += std::format(" feet raised onto the floor {:.1f}", a.footRaise);
 				}
 				if (a.probed) {
-					s += std::format(" lift={:.1f} ({})", a.lift, a.heights);
+					s += std::format(" lift={:.1f}{} ({})", a.lift, a.liftShared > 0.05f ? std::format(" (from partner {:+.1f})", a.liftShared) : ""s, a.heights);
 				}
 			}
 			logger::info("thread {} node '{}' settled ({} samples, {} rules):{}{}", a_state.threadID, a_state.nodeID, a_state.samples, rels.size(), s,
