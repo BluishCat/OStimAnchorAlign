@@ -43,6 +43,12 @@ namespace OAA
 		std::vector<std::string> furnitureTypes;
 		RE::ObjectRefHandle furniture;
 
+		// OStim listeners run on OStim's worker threads, where GetHandle() may allocate a handle
+		// table slot (furniture refs usually have none yet) and race the main thread. They record
+		// form ids only; DrainEvents turns them into actors / furniture on the main thread.
+		std::vector<RE::FormID> actorIDs;
+		RE::FormID furnitureID = 0;
+
 		// OStim: height each actor was animated for (scene .json "scale"); empty = all 1.0
 		std::vector<float> sceneScales;
 		// OStim: where each actor stands relative to the scene center before the user's alignment
@@ -218,6 +224,7 @@ namespace OAA
 			bool kneelingLatch = false;
 			bool lying = false;          // pelvis or chest on the floor
 			bool lyingLatch = false;
+			float latchWrongFor = 0.0f;  // seconds the pose has clearly contradicted the latched class
 			float kneelRiseMax = 0.0f;   // how far the hips can rise before the thighs are upright
 			// surface probe (collision under the bones): world z of the surface under each of
 			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window
@@ -226,12 +233,17 @@ namespace OAA
 			bool probed = false;
 			bool seated = false;         // resting on a raised surface (chair, bed, table); counted as lying
 			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
+			float liftShared = 0.0f;     // part of lift taken from a lifted partner ([Furniture] bLiftPartners)
+			bool onFurniture = false;    // a foot or knee rests on the scene's furniture (probe)
 			std::string heights;         // classification inputs relative to the scene base (log)
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
 			// [LegIK] bKeepFeetOnFloor: floor (collision) under each foot, probed when the actor moved
 			std::array<float, 2> footFloor{ std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
 			RE::NiPoint3 footProbePos{ 1e9f, 1e9f, 1e9f };  // actor root position at the last foot probe
 			int footProbeTimer = 0;
+			int8_t sampleCls = 0;        // pose class at the last stage sample (0 = none yet)
+			float sampleLift = 0.0f;     // lift at the last stage sample
+			float standLift = 0.0f;      // smoothed lift of a standing actor onto the furniture top (feet go along)
 			float footRaise = 0.0f;      // smoothed world z the planted feet are raised to stand on the floor
 			float footRaiseApplied = 0.0f;  // ... as used by the leg IK last frame
 			float footRaiseLogged = 0.0f;
@@ -306,6 +318,8 @@ namespace OAA
 			Anchors::FurniturePolicy furniturePolicy;
 			RE::ObjectRefHandle furniture;
 			uint32_t probeFrame = 0;
+			int remeasured = 0;
+			int resampled = 0;   // stage samples restarted because a class / lift changed while sampling  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;
 			bool stageWasReady = false;
@@ -403,6 +417,7 @@ namespace OAA
 		std::mutex _eventLock;  // only guards _events, never held while working
 		std::vector<QueuedEvent> _events;
 		void DrainEvents();
+		static void ResolveRefs(SceneSnapshot& a_snapshot);
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
 		Anchors _anchors;
