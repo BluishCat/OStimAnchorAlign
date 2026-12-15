@@ -251,6 +251,15 @@ namespace OAA
 			float legSpread = 0.0f;        // [LegIK] fSpreadShare: outward foot shift in effect (world units)
 			float legSpreadLogged = 0.0f;
 			float lowered = 0.0f;        // how far below the highest grounded partner the framework placed the actor
+			// ... and the mirror case: placed ABOVE the lowest grounded partner (feet in the air);
+			// the planted feet reach down to the floor below on tiptoe ([LegIK] bKeepFeetOnFloor)
+			float raised = 0.0f;
+			std::array<float, 2> footBelow{ std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
+			RE::NiPoint3 dropProbePos{ 1e9f, 1e9f, 1e9f };
+			int dropProbeTimer = 0;
+			float footDropTarget = 0.0f;  // world z between the planted feet and the floor below them
+			float footDrop = 0.0f;        // ... smoothed
+			float footDropLogged = 0.0f;
 			// [ArmIK] bFollowManualMove: how far the user moved the actor away from where the scene
 			// puts it (OStim's alignment menu, SexLab's position adjust), world
 			std::array<float, 4> layout{};  // scene .json offset (x, y, z, r degrees)

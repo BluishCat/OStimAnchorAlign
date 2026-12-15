@@ -39,7 +39,7 @@ action metadata:
   actor has to come down, the knees bend while the feet stay planted (leg IK, `[LegIK]`).
   Since 0.10.4, a standing actor placed lower than its partner with OStim's alignment menu (or
   SexLab's position adjust) also keeps its feet on the floor and bends the knees instead of sinking
-  in (`bKeepFeetOnFloor`, up to `fMaxDrop`; slopes and uneven ground are left as they are).
+  in (`bKeepFeetOnFloor`, up to `fMaxDrop`; slopes and uneven ground are left as they are). Since 0.13.4 it works the other way too: a standing actor placed higher, with its feet in the air, reaches down to the floor on tiptoe (up to `fTiptoeMax`).
 - **Tiptoe** (since 0.12.0, `fTiptoeMax`, `fTiptoeShare`): in a kiss between two standing actors the
   shorter one rises on tiptoe instead of the taller one bending all the way down: the knees straighten,
   then the heels come up with the balls of the feet on the floor (a foot the animation already points
@@ -125,7 +125,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 ## Compatibility
 
 - **PPA - Procedural Penis Animations**: tested and recommended. Anchor Align brings the hips together, and PPA does the final penis bending. Since 0.10.3, with PPA loaded, the penis is measured from its base bone, which PPA doesn't bend (`[PPA] bPenisBase`), and penis rules guessed for SexLab only use the hole PPA set or confirmed (`[PPA] bFollowTargets`).
-- **NSFW Scene Tilt** (since 0.11.0): when NST (4.0+) tilts a player scene onto a slope, Anchor Align aligns inside NST's tilted stage and hands its offset to NST through NST's Stage API, so the two no longer overwrite each other. Floor probes (furniture surfaces, `bKeepFeetOnFloor`) are skipped while a scene is tilted. `[NST] bEnabled = 0` ignores NST's stage. Tested on AE 1.6.1170 with NST 4.0.1 (OStim standing kiss on 6.5° and 25.7° slopes, SexLab P+ 2.18.1 Billyy kissing on 25.7°). How the actors lean on steep slopes is NST's own design; whether to use NST is up to you.
+- **NSFW Scene Tilt** (since 0.11.0): when NST (4.0+) tilts a player scene onto a slope, Anchor Align aligns inside NST's tilted stage and hands its offset to NST through NST's Stage API, so the two no longer overwrite each other. Furniture surface probes are skipped while a scene is tilted; `bKeepFeetOnFloor` then takes the stage (the scene center's height) as the floor instead of probing (since 0.13.4). `[NST] bEnabled = 0` ignores NST's stage. Tested on AE 1.6.1170 with NST 4.0.1 (OStim standing kiss on 6.5° and 25.7° slopes, SexLab P+ 2.18.1 Billyy kissing on 25.7°). How the actors lean on steep slopes is NST's own design; whether to use NST is up to you.
 - **GT-Soft Body / CBPC / SMP physics**: tested. Physics follows the corrected pose.
 - **Fabulous Poser** and other skeleton editors: since 0.5.0 everything runs on the main thread in a fixed order, which should stop jitter and snapping back (untested with Fabulous Poser). The pause hotkey turns all corrections off.
 - **SLHandGuard**: with its `SizeFix` and `IncludePlayer` settings on, hands can end up far away from the partner even where little alignment is needed. Setting `SizeFix=0` and `IncludePlayer=0` in SLHandGuard's settings solved it for a user (reported by maxwell9999999999999).
@@ -148,6 +148,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.13.4**: an actor raised with OStim's alignment menu (or SexLab's position adjust) reaches down to the floor on tiptoe instead of floating: the floor below the planted feet is found and the heels come up, up to `[LegIK] fTiptoeMax` (raised further, the feet leave the floor). Part of `bKeepFeetOnFloor`, which now works both ways. With NSFW Scene Tilt, `bKeepFeetOnFloor` (raised and lowered) now works on the tilted stage too, taking the scene center's height as the floor. Requested by accountfor4ktextinagame.
 - **0.13.3**: Skyrim VR: with `[VR] bMovePlayer = 1` the player also gets the arm/hand IK, neck IK, leg IK, kiss tiptoe and knee rise, each following its own setting (VRIK or SexLab P+ hand/head tracking may still override the arms and head). With `bMovePlayer = 0` (default) and on SE/AE nothing changes. Contributed and tested by unitek1 (PR #4).
 - **0.13.2**: standing scenes on a bed no longer sink the feet into it: actors standing or crouching on the furniture are lifted onto its top too, and two standing actors still align their heights from there. The surface probe finds a mattress that a foot or pelvis sank into, and a stage is sampled again when a pose class or lift changes while it is measured. Reported by Berkman13.
 - **0.13.1**: fixes the player sinking into the bed: partners touching a body that is lifted out of a bed, seat or table top (lying on top, kneeling or crouching on it) go up with it (`[Furniture] bLiftPartners`). A pose left over from the previous stage right after a scene change (lying, kneeling) now makes the stage be measured again. Reported by Berkman13.

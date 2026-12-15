@@ -2031,10 +2031,15 @@ namespace OAA
 		// same base height, so the gap to the highest actor standing on the floor (last frame) is how
 		// far it was lowered. Slopes and uneven ground (same base, floor higher under some feet) are
 		// left as they were: raising the feet there squats a standing actor.
+		// The mirror case: an actor placed HIGHER than the lowest one standing on the floor has its
+		// feet in the air; when collision is found below them they reach down on tiptoe.
 		float topBase = -std::numeric_limits<float>::max();
+		float botBase = std::numeric_limits<float>::max();
 		for (const auto& a : a_state.actors) {
 			if (const auto ref = a.handle.get(); ref && a.grounded) {
-				topBase = std::max(topBase, a.vrPlayer ? a.base.z : ref->GetPositionZ());
+				const float z = a.vrPlayer ? a.base.z : ref->GetPositionZ();
+				topBase = std::max(topBase, z);
+				botBase = std::min(botBase, z);
 			}
 		}
 
@@ -2252,8 +2257,15 @@ namespace OAA
 			// the scene stands on a slope or a step. Feet the animation has on the floor are then
 			// raised onto it by the leg IK (knees bend) instead of sinking in.
 			a.footRaiseTarget = 0.0f;
-			// (on NST's stage the slope is NST's business: no floor probes)
-			a.lowered = !stage.ready && topBase > -1e30f ? std::max(0.0f, topBase - (a.vrPlayer ? a.base.z : actor->GetPositionZ())) : 0.0f;
+			// On NST's stage the slope is NST's business: no collision probes there. The stage is the
+			// floor: OStim puts every actor at the scene center's height (+ its scene offset) and NST
+			// only tilts the bodies around that center (its pivot), so the gap between the actor's
+			// position and the pivot is exactly how far the alignment menu moved this actor. (A
+			// partner's height can't stand in: when the partner is the one moved, this actor would
+			// follow it.)
+			const float ownZ = a.vrPlayer ? a.base.z : actor->GetPositionZ();
+			const float stageFloor = stage.pivot.z + (a_state.layoutKnown ? a.layout[2] : 0.0f);
+			a.lowered = stage.ready ? std::max(0.0f, stageFloor - ownZ) : topBase > -1e30f ? std::max(0.0f, topBase - (a.vrPlayer ? a.base.z : actor->GetPositionZ())) : 0.0f;
 			if (a.lowered < 1.0f) {
 				a.lowered = 0.0f;
 				a.footFloor.fill(std::numeric_limits<float>::quiet_NaN());
@@ -2271,6 +2283,10 @@ namespace OAA
 						a.footFloor[k] = std::numeric_limits<float>::quiet_NaN();
 						const auto bone = root->GetObjectByName(kSupportBones[k]);
 						if (!world || !bone || std::isnan(legAbs[k])) {
+							continue;
+						}
+						if (stage.ready) {
+							a.footFloor[k] = stageFloor;
 							continue;
 						}
 						const auto p = bone->world.translate - a.prevWorld;
@@ -2295,6 +2311,54 @@ namespace OAA
 				a.footRaiseTarget = raise < 1.0f ? 0.0f : std::min(raise, cfg.maxLegDrop * a.height);  // capped by a.lowered in step 5
 			} else {
 				a.footProbeTimer = 0;
+			}
+
+			// raised above the lowest grounded partner (OStim's alignment menu moved it up): find the
+			// floor below the planted feet. A surface at the feet (a step, the furniture the scene
+			// stands on) is found first and leaves the feet as they are; only open air down to the
+			// floor makes them reach down (tiptoe in step 5)
+			a.footDropTarget = 0.0f;
+			a.raised = stage.ready ? std::max(0.0f, ownZ - stageFloor) : botBase < 1e30f ? std::max(0.0f, (a.vrPlayer ? a.base.z : actor->GetPositionZ()) - botBase) : 0.0f;
+			if (a.raised < 1.0f) {
+				a.raised = 0.0f;
+				a.footBelow.fill(std::numeric_limits<float>::quiet_NaN());
+			} else if (on && cfg.LegIKOn() && cfg.keepFeetOnFloor && cfg.tiptoeMax > 0.0f && !a.creature && !a.kneeling && !a.lying) {
+				const auto rootPos = a.base;
+				if (--a.dropProbeTimer <= 0 || (rootPos - a.dropProbePos).Length() > 0.5f) {
+					a.dropProbeTimer = 30;
+					a.dropProbePos = rootPos;
+					const auto cell = actor->GetParentCell();
+					const auto world = cell ? cell->GetbhkWorld() : nullptr;
+					const float top = baseZ + 3.0f;
+					const float bottom = baseZ - std::min(a.raised, 30.0f * a.height) - 3.0f;
+					for (size_t k = 0; k < 2; ++k) {
+						a.footBelow[k] = std::numeric_limits<float>::quiet_NaN();
+						const auto bone = root->GetObjectByName(kSupportBones[k]);
+						if (!world || !bone || std::isnan(legAbs[k])) {
+							continue;
+						}
+						if (stage.ready) {
+							a.footBelow[k] = stageFloor;
+							continue;
+						}
+						const auto p = bone->world.translate - a.prevWorld;
+						a.footBelow[k] = ProbeFloor(world, p.x, p.y, top, bottom);
+					}
+				}
+				// both feet reach down alike: the foot with the floor closest below decides, so
+				// neither goes through it (a foot with nothing below in the window doesn't count)
+				float drop = std::numeric_limits<float>::max();
+				for (size_t k = 0; k < 2; ++k) {
+					if (!std::isnan(legAbs[k]) && !std::isnan(a.footBelow[k]) && legAbs[k] - baseZ < cfg.groundedHeight * a.height) {
+						drop = std::min(drop, baseZ - a.footBelow[k]);
+					}
+				}
+				if (drop == std::numeric_limits<float>::max()) {
+					drop = 0.0f;
+				}
+				a.footDropTarget = drop < 1.0f ? 0.0f : std::min(drop, a.raised);
+			} else {
+				a.dropProbeTimer = 0;
 			}
 
 			// lying / sitting on the floor: pelvis or chest near the floor. Such an actor can neither
@@ -3264,20 +3328,35 @@ namespace OAA
 			}
 			// the feet go up by footRaise on top of what our own lowering asks for
 			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(zRel, 0.0f))) : 0.0f;
+			// raised by the framework with air below the feet: they reach down by footDrop. Our own
+			// lowering takes the feet down first (the knees bend less); the rest goes on tiptoe,
+			// no further than fTiptoeMax all told
+			const float dropGoal = standing && a.grounded && !a.creature && a.shoeHeel <= 0.5f ? a.footDropTarget : 0.0f;
+			a.footDrop += (dropGoal - a.footDrop) * alpha;
+			if (a.footDrop < 0.05f) {
+				a.footDrop = 0.0f;
+			}
+			const float dropBend = zRel < 0.0f ? std::min(a.footDrop, -zRel) : 0.0f;
+			const float dropTip = std::min(a.footDrop - dropBend, std::max(0.0f, cfg.tiptoeMax * a.height - std::max(a.currentWorld.z, 0.0f)));
+			if (cfg.verbose && std::fabs(a.footDrop - a.footDropLogged) > 1.0f) {
+				a.footDropLogged = a.footDrop;
+				logger::info("thread {} actor {:08X}: feet reach down {:.1f} to the floor = knees bend less {:.1f} + tiptoe {:.1f} (floor under feet {:.1f}/{:.1f} below the actor's base, base {:.1f} above {})",
+					a_state.threadID, a.formID, dropBend + dropTip, dropBend, dropTip, a.base.z - a.footBelow[0], a.base.z - a.footBelow[1], a.raised, stage.ready ? "the tilted stage's center" : "the lowest partner's");
+			}
 			// raised by straightening the knees (partner can't move): same leg IK, feet stay planted
 			const bool kneeRiseIK = standing && a.kneeRise && zRel > 0.3f;
-			const bool standIK = standing && (zRel < -0.3f || raise > 0.3f || kneeRiseIK);
-			const float ikUp = liftPart + raise;  // feet / knees go up by this with the body
-			const auto ikLocal = ikUp > 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
+			const bool standIK = standing && (zRel + dropBend < -0.3f || raise > 0.3f || kneeRiseIK);
+			const float ikUp = liftPart + raise - dropBend;  // feet / knees go up by this with the body
+			const auto ikLocal = ikUp != 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
 			a.ikLift = kneelIK || standIK ? liftPart : 0.0f;
 			a.footRaiseApplied = 0.0f;
 			if (cfg.verbose && std::fabs(raise - a.footRaiseLogged) > 1.0f) {
 				a.footRaiseLogged = raise;
-				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below the highest partner's)",
-					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered);
+				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below {})",
+					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered, stage.ready ? "the tilted stage's center" : "the highest partner's");
 			}
 			if (on && cfg.LegIKOn() && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && (kneelIK || standIK)) {
-				a.footRaiseApplied = kneelIK ? 0.0f : raise;
+				a.footRaiseApplied = kneelIK ? 0.0f : raise - dropBend;
 				if (!REL::Module::IsVR())
 					SetIK(a.formID, ikLocal, kneelIK);
 				// apply right here too: this runs after the animation pose was written and before
@@ -3363,11 +3442,13 @@ namespace OAA
 				a.legSpread = 0.0f;
 			}
 
-			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one) pitches
-			// its feet so the balls of the feet go back onto the floor and the heels come up
+			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one), or by the
+			// framework above the floor (dropTip), pitches its feet so the balls of the feet go back
+			// onto the floor and the heels come up
 			a.tiptoe = 0.0f;
+			const float tipRise = std::max(a.currentWorld.z, 0.0f) + dropTip;
 			if (on && cfg.LegIKOn() && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK &&
-				a.currentWorld.z > 0.3f) {
+				tipRise > 0.3f) {
 				bool still = a.tipWritten;
 				for (size_t k = 0; k < 2 && still; ++k) {
 					if (a.tipFoot[k]) {
@@ -3382,11 +3463,11 @@ namespace OAA
 						}
 					}
 				}
-				a.tiptoe = a.currentWorld.z;
+				a.tiptoe = tipRise;
 				if (!still) {
 					// the knees straighten for what the ankles can't carry: the ankles end up
 					// footPart above where the animation put them, then the feet pitch by footPart
-					const float rise = a.currentWorld.z;
+					const float rise = tipRise;
 					const float footCap = std::max(0.0f, LegIK::TiptoeCapacity(a.root, rise, a.base.z, 4.0f * a.height, kTipMinPitch, kTipFootLift * a.height));
 					const float footPart = std::min(rise, footCap);
 					const float legPart = rise - footPart;
@@ -3402,8 +3483,8 @@ namespace OAA
 						a.tipFoot[k].reset(t.foot[k]);
 						a.tipLocal[k] = t.footLocal[k];
 					}
-					if (cfg.verbose && std::fabs(a.currentWorld.z - a.tiptoeLogged) > 1.0f) {
-						a.tiptoeLogged = a.currentWorld.z;
+					if (cfg.verbose && std::fabs(tipRise - a.tiptoeLogged) > 1.0f) {
+						a.tiptoeLogged = tipRise;
 						logger::info("thread {} actor {:08X}: on tiptoe {:.1f} = knees {:.1f} (foot error {:.2f}) + ankles {:.1f}, feet pitched L {:.0f} / R {:.0f} deg (animated ankle->ball {:.0f} / {:.0f} deg, ball above floor {:.1f} / {:.1f})",
 							a_state.threadID, a.formID, rise, legPart, legErr, footPart, t.applied[0], t.applied[1], t.pitch0[0], t.pitch0[1], t.ball[0], t.ball[1]);
 					}
@@ -3450,6 +3531,9 @@ namespace OAA
 				}
 				if (a.footRaise > 0.05f) {
 					s += std::format(" feet raised onto the floor {:.1f}", a.footRaise);
+				}
+				if (a.footDrop > 0.05f) {
+					s += std::format(" feet reach down to the floor {:.1f}", a.footDrop);
 				}
 				if (a.probed) {
 					s += std::format(" lift={:.1f}{} ({})", a.lift, a.liftShared > 0.05f ? std::format(" (from partner {:+.1f})", a.liftShared) : ""s, a.heights);
