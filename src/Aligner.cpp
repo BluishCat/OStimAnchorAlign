@@ -428,6 +428,7 @@ namespace OAA
 	void Aligner::OnNodeChanged(SceneSnapshot a_snapshot)
 	{
 		const auto settings = Settings::Load();
+		_vrMovePlayer = settings.vrMovePlayer;
 		_vrReapply = REL::Module::IsVR() && settings.LegIKOn() ? settings.vrLegIKReapply : 0;
 		Environment::LogSettingsIfChanged(settings);
 		s_penisBase.store(settings.ppaPenisBase, std::memory_order_relaxed);
@@ -704,6 +705,7 @@ namespace OAA
 	void Aligner::ApplySettings(const Settings& a_settings)
 	{
 		std::scoped_lock lock(_lock);
+		_vrMovePlayer = a_settings.vrMovePlayer;
 		_vrReapply = REL::Module::IsVR() && a_settings.LegIKOn() ? a_settings.vrLegIKReapply : 0;
 		const bool baseChanged = s_penisBase.exchange(a_settings.ppaPenisBase, std::memory_order_relaxed) != a_settings.ppaPenisBase;
 		for (auto& [id, t] : _threads) {
@@ -903,7 +905,6 @@ namespace OAA
 		const auto& cfg = a_state.settings;
 		const bool active = cfg.enabled && cfg.neckIK && !IsPaused() && !a_state.off;
 		const size_t n = a_state.actors.size();
-		const bool vr = REL::Module::IsVR();
 
 		// 1. undo last frame's edit where the animation didn't overwrite it, and remember the pose
 		for (auto& a : a_state.actors) {
@@ -937,7 +938,7 @@ namespace OAA
 			const auto rootP = s.base;
 			return rootP + (p - s.offsetWorld - rootP - s.heelWorld) / s.RefRatio();
 		};
-		// the player's head is the headset in VR. An actor classed as lying (which also covers sitting
+		// An actor classed as lying (which also covers sitting
 		// on the floor and riding) is skipped only when the body is horizontal (head not much higher
 		// than the pelvis) AND the face doesn't point down: lying on the back or the side, the head
 		// rests on the floor/pillow and must not be lifted off it. Horizontal with the face down and
@@ -981,7 +982,7 @@ namespace OAA
 		};
 		auto eligible = [&](size_t i) {
 			const auto& a = a_state.actors[i];
-			return !a.creature && a.neck.mouth && a.neck.bones[0] && !(vr && a.isPlayer) && !headResting(a);
+			return !a.creature && a.neck.mouth && a.neck.bones[0] && (!a.vrPlayer || cfg.vrMovePlayer) && !headResting(a);
 		};
 
 		// 2. per actor: the nearest mouth rule in use this stage (in reference space) and the move of
@@ -1301,7 +1302,7 @@ namespace OAA
 		// Sample before _ikLock: waiting for the main pass must not hide an overlap.
 		if (_updateActive.load())
 			_postOverlap.fetch_add(1, std::memory_order_relaxed);
-		if (!actor || actor->IsPlayerRef() || IsPaused() || _gamePaused || _vrReapply.load() == 0 || _ikCount.load() == 0)
+		if (!actor || (actor->IsPlayerRef() && !_vrMovePlayer.load()) || IsPaused() || _gamePaused || _vrReapply.load() == 0 || _ikCount.load() == 0)
 			return;
 		static thread_local bool inside = false;
 		if (inside)
@@ -1522,8 +1523,8 @@ namespace OAA
 		const float alpha = cfg.handSmoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.handSmoothSeconds);
 		for (size_t i = 0; i < n; ++i) {
 			auto& A = a_state.actors[i];
-			if (A.creature || A.vrPlayer) {
-				continue;  // the VR player's arms follow the controllers
+			if (A.creature || (A.vrPlayer && !cfg.vrMovePlayer)) {
+				continue;
 			}
 			const auto down = A.root->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -1.0f };
 			for (size_t k = 0; k < 2; ++k) {
@@ -2965,7 +2966,7 @@ namespace OAA
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
 					for (const auto [s, p] : { std::pair{ ia, ib }, std::pair{ ib, ia } }) {
 						auto& as = a_state.actors[s];
-						if (as.kneeRise || !as.grounded || as.lying || as.kneeling || as.creature || as.vrPlayer || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
+						if (as.kneeRise || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
 							continue;
 						}
 						std::string legInfo;
@@ -2990,7 +2991,7 @@ namespace OAA
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
 				auto standing = [&](size_t i) {
 					const auto& a = a_state.actors[i];
-					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]) && !takes(i) && zPrior[i] <= 0.0f;
+					return a.grounded && !a.lying && !a.kneeling && !a.creature && (!a.vrPlayer || cfg.vrMovePlayer) && std::isnan(zFix0[i]) && !takes(i) && zPrior[i] <= 0.0f;
 				};
 				bool any = false;
 				for (const auto& r : rels) {
@@ -3275,7 +3276,7 @@ namespace OAA
 				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below the highest partner's)",
 					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered);
 			}
-			if (on && cfg.LegIKOn() && a.grounded && !a.vrPlayer && (kneelIK || standIK)) {
+			if (on && cfg.LegIKOn() && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && (kneelIK || standIK)) {
 				a.footRaiseApplied = kneelIK ? 0.0f : raise;
 				if (!REL::Module::IsVR())
 					SetIK(a.formID, ikLocal, kneelIK);
@@ -3365,7 +3366,7 @@ namespace OAA
 			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one) pitches
 			// its feet so the balls of the feet go back onto the floor and the heels come up
 			a.tiptoe = 0.0f;
-			if (on && cfg.LegIKOn() && cfg.tiptoeMax > 0.0f && standing && a.grounded && !a.vrPlayer && !a.creature && !standIK &&
+			if (on && cfg.LegIKOn() && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK &&
 				a.currentWorld.z > 0.3f) {
 				bool still = a.tipWritten;
 				for (size_t k = 0; k < 2 && still; ++k) {
