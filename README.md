@@ -62,7 +62,7 @@ action metadata:
 - **Furniture** (since 0.9.0, `[Furniture]`): OStim's furniture type (bed, chair, bench, table, wall ...) is read, and the
   surface under the body is measured with the game's collision (straight down from the feet, knees, pelvis and chest; actors,
   loose objects and things above the body are ignored). An actor whose pelvis rests on a raised surface counts as sitting/lying:
-  not moved down, no knee bending. A pelvis/chest (lying) or knees (kneeling) that sank into the surface are lifted out, up to
+  not moved down, no knee bending. A pelvis/chest (lying), knees (kneeling) or feet (standing on the furniture, since 0.13.2) that sank into the surface are lifted out, up to
   `fMaxLift`; partners touching a lifted body (lying on top, kneeling or crouching on the furniture) go up with it (`bLiftPartners`,
   since 0.13.1). Per type settings are `furniture` in `anchors.json` (walls are not measured).
 - **Arm IK** (`[ArmIK]`): touching hands (groping breasts/butt, stroking the head, holding, fingering,
@@ -148,6 +148,7 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 
 ## Changelog
 
+- **0.13.2**: standing scenes on a bed no longer sink the feet into it: actors standing or crouching on the furniture are lifted onto its top too, and two standing actors still align their heights from there. The surface probe finds a mattress that a foot or pelvis sank into, and a stage is sampled again when a pose class or lift changes while it is measured. Reported by Berkman13.
 - **0.13.1**: fixes the player sinking into the bed: partners touching a body that is lifted out of a bed, seat or table top (lying on top, kneeling or crouching on it) go up with it (`[Furniture] bLiftPartners`). A pose left over from the previous stage right after a scene change (lying, kneeling) now makes the stage be measured again. Reported by Berkman13.
 - **0.13.0**: the menu is split into four pages: *1. Basic* (everyday settings), *2. Running scenes*, *3. Advanced* (fine-tuning, closed headings) and *4. Exceptions & tests*. Page names follow the menu language. No settings or INI keys changed.
 - **0.12.8**: fixes a CTD in OStim auto mode on furniture (double bed): the scene listener no longer asks the game for reference handles on OStim's worker thread; it records form ids and the handles are made on the main thread. Reported by GennyWoo.

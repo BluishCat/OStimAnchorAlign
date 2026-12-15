@@ -151,7 +151,7 @@ namespace OAA
 			return std::numeric_limits<float>::quiet_NaN();
 		}
 
-		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what)
+		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what, float a_sinkTol)
 		{
 			const float endZ = a_from.z - a_depth;
 			RE::NiPoint3 from = a_from;
@@ -174,7 +174,10 @@ namespace OAA
 					from.z = std::min(hit.z - 0.5f, a_boneZ + 1.0f);
 					continue;
 				}
-				if (hit.z > a_boneZ + 1.0f) {
+				// (a top up to a_sinkTol above the bone is one it sank into: a mattress's collision can
+				// have inner faces that an upward cast from a sunk foot or pelvis reports as an underside,
+				// which sent the probe on to the floor under the bed)
+				if (hit.z > a_boneZ + a_sinkTol) {
 					const auto up = CastZ(a_world, { from.x, from.y, a_boneZ }, hit.z + 0.5f);
 					if (!std::isnan(up.z) && !up.ignored && up.z < hit.z - 0.5f) {
 						from.z = std::min(up.z, a_boneZ + 1.0f) - 0.5f;  // continue below the underside
@@ -594,6 +597,7 @@ namespace OAA
 		state.sampleLogged = false;
 		state.vrPlacementLogged = false;
 		state.remeasured = 0;
+		state.resampled = 0;
 		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
@@ -602,6 +606,8 @@ namespace OAA
 			a.lyingLatch = false;
 			a.latchWrongFor = 0.0f;
 			a.seated = false;
+			a.sampleCls = 0;
+			a.sampleLift = 0.0f;
 		}
 
 		Overrides::Entry ov{ state.off, state.roles };
@@ -1193,7 +1199,9 @@ namespace OAA
 			const float up = (body ? 25.0f : 12.0f) * h;
 			const float down = (body ? 70.0f : 40.0f) * h;
 			const auto p = bone->world.translate - a_actor.prevWorld;
-			a_actor.surface[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceRef[k]);
+			// knees keep a tight tolerance (a knee close under a table top is under it, not in it)
+			const float sinkTol = (k == 2 || k == 3 ? 1.0f : 8.0f) * h;
+			a_actor.surface[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceRef[k], sinkTol);
 		}
 		a_actor.probed = true;
 	}
@@ -2407,6 +2415,35 @@ namespace OAA
 				} else if (a.kneeling) {
 					check(2, legAbs[2], cfg.kneeClearance);
 					check(3, legAbs[3], cfg.kneeClearance);
+				} else if (a.grounded && !furnPrefix.empty()) {
+					// standing / crouching on the furniture (standing scenes on a bed): the animation has the
+					// soles on the scene's base, so a furniture top above the base sinks the feet into it by
+					// that much. Per planted foot the surface under it (or under the knee above it, when the
+					// foot's own probe missed the furniture); it must be close above the ankle bone, else it is
+					// furniture the actor stands beside. The lowest such top is the one both feet can reach.
+					float top = std::numeric_limits<float>::max();
+					for (size_t k = 0; k < 2; ++k) {
+						if (std::isnan(legAbs[k]) || legAbs[k] - baseZ > cfg.groundedHeight * a.height) {
+							continue;  // a foot the animation has in the air
+						}
+						// (the knee only stands in when the foot's probe found nothing or went through to a
+						// floor below the scene's base; a foot on the floor beside the furniture finds that)
+						const float sf = surfaceAt(k);
+						float s = std::numeric_limits<float>::quiet_NaN();
+						if (!std::isnan(sf) && a.surfaceRef[k].starts_with(furnPrefix)) {
+							s = sf;
+						} else if ((std::isnan(sf) || sf < baseZ - 3.0f * a.height) && !std::isnan(surfaceAt(k + 2)) && a.surfaceRef[k + 2].starts_with(furnPrefix)) {
+							s = surfaceAt(k + 2);
+						}
+						// a top far above the base is furniture the actor stands beside (a seat), not on
+						// (the bone heights can't tell: a planted foot reads low while the knees bend)
+						if (!std::isnan(s) && s - baseZ < cfg.maxLift * a.height) {
+							top = std::min(top, s);
+						}
+					}
+					if (top < std::numeric_limits<float>::max()) {
+						need = top - baseZ;
+					}
 				}
 				a.lift = need > 0.5f ? std::min(need, cfg.maxLift * a.height) : 0.0f;
 			}
@@ -2783,6 +2820,16 @@ namespace OAA
 
 		std::vector<RE::NiPoint3> solved(n);
 		std::vector<float> zFix(n, std::numeric_limits<float>::quiet_NaN());
+		// a standing actor lifted onto the furniture top (standing scenes on a bed) moves around that
+		// height instead of the scene's base: the regulariser pulls it there and the floor rules
+		// (tiptoe / leg drop limits) are measured from it
+		std::vector<float> zPrior(n, 0.0f);
+		for (size_t i = 0; i < n; ++i) {
+			const auto& a = a_state.actors[i];
+			if (a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPinned) {
+				zPrior[i] = a.lift;
+			}
+		}
 		auto solve = [&]() {
 			std::ranges::fill(solved, RE::NiPoint3{});
 			for (size_t i = 0; i < n; ++i) {
@@ -2812,7 +2859,9 @@ namespace OAA
 					auto axis = [&](float a_num, float a_mob) {
 						return a_mob <= 0.0001f ? 0.0f : a_num / (lambda / a_mob + w);
 					};
-					const float z = std::isnan(zFix[i]) ? axis(num.z, mobZ[i]) : zFix[i];
+					const float z = !std::isnan(zFix[i])      ? zFix[i] :
+					                mobZ[i] <= 0.0001f       ? zPrior[i] :
+					                                           (num.z + lambda / mobZ[i] * zPrior[i]) / (lambda / mobZ[i] + w);
 					solved[i] = { axis(num.x, mobH[i]), axis(num.y, mobH[i]), z };
 				}
 			}
@@ -2831,9 +2880,9 @@ namespace OAA
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
 			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
-				// (an actor standing / crouching on the bed keeps the lift it shares with its partner)
+				// (an actor standing / crouching on the bed moves around its lift: zPrior)
 				const auto& ai = a_state.actors[i];
-				if (ai.lying || ai.creature || ai.vrPinned || (ai.grounded && !ai.kneeling && ai.liftShared > 0.0f)) {
+				if (ai.lying || ai.creature || ai.vrPinned) {
 					zFix[i] = rest(i);
 				}
 			}
@@ -2891,8 +2940,8 @@ namespace OAA
 							} else if (z > a.lift + a.kneelRiseMax) {
 								fix = a.lift + a.kneelRiseMax;
 							}
-						} else if (z > tipMax[i] + 0.01f) {
-							fix = tipMax[i];
+						} else if (z > zPrior[i] + tipMax[i] + 0.01f) {
+							fix = zPrior[i] + tipMax[i];
 						}
 						if (!std::isnan(fix)) {
 							zFix[i] = fix;
@@ -2941,7 +2990,7 @@ namespace OAA
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
 				auto standing = [&](size_t i) {
 					const auto& a = a_state.actors[i];
-					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]) && !takes(i);
+					return a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPlayer && std::isnan(zFix0[i]) && !takes(i) && zPrior[i] <= 0.0f;
 				};
 				bool any = false;
 				for (const auto& r : rels) {
@@ -2990,7 +3039,7 @@ namespace OAA
 			if (cfg.LegIKOn()) {
 				for (size_t i = 0; i < n; ++i) {
 					if (a_state.actors[i].grounded && !isKneeler(i) && !takes(i)) {
-						solved[i].z = std::max(solved[i].z, -cfg.maxLegDrop * a_state.actors[i].height);
+						solved[i].z = std::max(solved[i].z, zPrior[i] - cfg.maxLegDrop * a_state.actors[i].height);
 					}
 				}
 			}
@@ -3007,8 +3056,10 @@ namespace OAA
 				solved[i].z = a.lift;
 			} else if (a.kneeling) {
 				solved[i].z = std::max(solved[i].z, a.lift);
-			} else if (a.liftShared > 0.0f && (rels.empty() || a.grounded)) {
-				solved[i].z = std::max(solved[i].z, a.lift);  // along with a lifted partner (bLiftPartners)
+			} else if (rels.empty() || (a.grounded && !cfg.LegIKOn())) {
+				// standing on the furniture, or along with a lifted partner (bLiftPartners); with rules
+				// and leg IK a standing actor already moves around its lift (zPrior)
+				solved[i].z = std::max(solved[i].z, a.lift);
 			}
 		}
 		for (size_t i = 0; i < n; ++i) {
@@ -3028,6 +3079,30 @@ namespace OAA
 		const bool sampling = cfg.mode == Mode::kStage && !_gamePaused && a_state.timer >= cfg.settleSeconds &&
 		                      a_state.timer < cfg.settleSeconds + cfg.sampleSeconds;
 		if (sampling) {
+			// an actor whose pose class changes, or whose lift out of the furniture appears or goes,
+			// during the sampling window was measured in a transition pose / before the surface was
+			// known (the stage average then held a lifted partner half sunk): sample again
+			std::string resample;
+			for (size_t i = 0; i < n; ++i) {
+				auto& a = a_state.actors[i];
+				const int8_t cls = a.lying ? 1 : a.kneeling ? 2 : a.grounded ? 3 : 4;
+				const bool liftFlip = (a.sampleLift > 0.5f) != (a.lift > 0.5f) && std::fabs(a.lift - a.sampleLift) > 1.0f;
+				if (a_state.samples > 0 && (cls != a.sampleCls || liftFlip) && resample.empty()) {
+					resample = cls != a.sampleCls ? std::format("actor {} changed pose class {} -> {}", i, a.sampleCls, cls) :
+					                                std::format("actor {} lift {:.1f} -> {:.1f}", i, a.sampleLift, a.lift);
+				}
+				a.sampleCls = cls;
+				a.sampleLift = a.lift;
+			}
+			if (!resample.empty() && a_state.resampled < 3) {
+				++a_state.resampled;
+				logger::info("thread {} node '{}': {} while sampling, sampling again ({}/3)", a_state.threadID, a_state.nodeID, resample, a_state.resampled);
+				for (auto& x : a_state.actors) {
+					x.sampleSum = {};
+				}
+				a_state.samples = 0;
+				a_state.timer = cfg.settleSeconds;
+			}
 			bool finite = true;
 			for (size_t i = 0; i < n; ++i) {
 				if (!LegIK::Finite(solved[i])) {
@@ -3170,23 +3245,30 @@ namespace OAA
 
 			// a kneeling actor lifted out of a surface takes the knees along: only the rise above the
 			// lift bends the thighs (knees planted at the animated spot + lift)
-			const float liftPart = a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : 0.0f;
-			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z - liftPart > 0.3f;
+			// a standing actor lifted onto the furniture top takes the feet along the same way: only the
+			// offset below / above that height bends or straightens the knees
 			const bool standing = !a.kneeling && !a.lying;
+			const float standGoal = standing && a.grounded && !a.creature && !a.vrPinned ? a.lift : 0.0f;
+			a.standLift += (standGoal - a.standLift) * alpha;
+			if (a.standLift < 0.05f) {
+				a.standLift = 0.0f;
+			}
+			const float liftPart = a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : standing ? a.standLift : 0.0f;
+			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z - liftPart > 0.3f;
+			const float zRel = a.currentWorld.z - (standing ? liftPart : 0.0f);
 			const float raiseGoal = standing ? std::min(a.footRaiseTarget, a.lowered) : 0.0f;
 			a.footRaise += (raiseGoal - a.footRaise) * alpha;
 			if (a.footRaise < 0.05f) {
 				a.footRaise = 0.0f;
 			}
 			// the feet go up by footRaise on top of what our own lowering asks for
-			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(a.currentWorld.z, 0.0f))) : 0.0f;
+			const float raise = standing ? std::min(a.footRaise, std::max(0.0f, cfg.maxLegDrop * a.height + std::min(zRel, 0.0f))) : 0.0f;
 			// raised by straightening the knees (partner can't move): same leg IK, feet stay planted
-			const bool kneeRiseIK = standing && a.kneeRise && a.currentWorld.z > 0.3f;
-			const bool standIK = standing && (a.currentWorld.z < -0.3f || raise > 0.3f || kneeRiseIK);
-			const auto ikLocal = liftPart > 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, liftPart }) :
-			                     raise > 0.0f  ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, raise }) :
-			                                     local;
-			a.ikLift = kneelIK ? liftPart : 0.0f;
+			const bool kneeRiseIK = standing && a.kneeRise && zRel > 0.3f;
+			const bool standIK = standing && (zRel < -0.3f || raise > 0.3f || kneeRiseIK);
+			const float ikUp = liftPart + raise;  // feet / knees go up by this with the body
+			const auto ikLocal = ikUp > 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
+			a.ikLift = kneelIK || standIK ? liftPart : 0.0f;
 			a.footRaiseApplied = 0.0f;
 			if (cfg.verbose && std::fabs(raise - a.footRaiseLogged) > 1.0f) {
 				a.footRaiseLogged = raise;

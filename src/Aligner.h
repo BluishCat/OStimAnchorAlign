@@ -241,6 +241,9 @@ namespace OAA
 			std::array<float, 2> footFloor{ std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
 			RE::NiPoint3 footProbePos{ 1e9f, 1e9f, 1e9f };  // actor root position at the last foot probe
 			int footProbeTimer = 0;
+			int8_t sampleCls = 0;        // pose class at the last stage sample (0 = none yet)
+			float sampleLift = 0.0f;     // lift at the last stage sample
+			float standLift = 0.0f;      // smoothed lift of a standing actor onto the furniture top (feet go along)
 			float footRaise = 0.0f;      // smoothed world z the planted feet are raised to stand on the floor
 			float footRaiseApplied = 0.0f;  // ... as used by the leg IK last frame
 			float footRaiseLogged = 0.0f;
@@ -315,7 +318,8 @@ namespace OAA
 			Anchors::FurniturePolicy furniturePolicy;
 			RE::ObjectRefHandle furniture;
 			uint32_t probeFrame = 0;
-			int remeasured = 0;  // stage measurements restarted because a latched class was a transition pose
+			int remeasured = 0;
+			int resampled = 0;   // stage samples restarted because a class / lift changed while sampling  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;
 			bool stageWasReady = false;
