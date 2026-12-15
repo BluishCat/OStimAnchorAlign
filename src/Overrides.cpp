@@ -37,6 +37,12 @@ namespace OAA::Overrides
 						e.roles.push_back(static_cast<int8_t>(x == kStay || x == kTake ? x : kAuto));
 					}
 				}
+				if (v.contains("noArmIK") && v["noArmIK"].is_array()) {
+					for (const auto& x : v["noArmIK"]) {
+						const bool on = x.is_boolean() ? x.get<bool>() : x.is_number_integer() && x.get<int>() != 0;
+						e.noArms.push_back(static_cast<int8_t>(on ? 1 : 0));
+					}
+				}
 				if (!e.Empty()) {
 					g_entries.emplace(key, std::move(e));
 				}
@@ -51,11 +57,14 @@ namespace OAA::Overrides
 				nlohmann::json v;
 				v["off"] = e.off;
 				v["roles"] = e.roles;
+				if (std::ranges::any_of(e.noArms, [](int8_t x) { return x != 0; })) {
+					v["noArmIK"] = e.noArms;
+				}
 				scenes[key] = std::move(v);
 			}
 			nlohmann::json j;
 			j["comment"] =
-				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. off = no correction in this scene.";
+				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. noArmIK per position: 1 = arm IK off for that actor. off = no correction in this scene.";
 			j["scenes"] = std::move(scenes);
 			std::error_code ec;
 			std::filesystem::create_directories(std::filesystem::path{ kPath }.parent_path(), ec);
@@ -127,6 +136,11 @@ namespace OAA::Overrides
 		for (size_t i = 0; i < a_entry.roles.size(); ++i) {
 			const auto r = a_entry.roles[i];
 			s += std::format("{}{}={}", s.empty() ? "" : " ", i, r == kStay ? "stays" : r == kTake ? "takes all" : "auto");
+		}
+		for (size_t i = 0; i < a_entry.noArms.size(); ++i) {
+			if (a_entry.noArms[i]) {
+				s += std::format("{}{}=arm IK off", s.empty() ? "" : " ", i);
+			}
 		}
 		return s.empty() ? "auto" : s;
 	}

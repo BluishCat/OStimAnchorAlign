@@ -405,11 +405,13 @@ namespace OAA
 			const bool wasRemembered = a_state.remembered != 0;
 			if (e) {
 				const bool changed = a_state.off != e->off || a_state.roles != e->roles;
-				if (!changed && a_state.remembered == mode) {
+				const bool armsChanged = a_state.noArms != e->noArms;
+				if (!changed && !armsChanged && a_state.remembered == mode) {
 					return;
 				}
 				a_state.off = e->off;
 				a_state.roles = e->roles;
+				a_state.noArms = e->noArms;
 				a_state.remembered = mode;
 				if (changed) {
 					a_state.RestartSampling();
@@ -418,6 +420,7 @@ namespace OAA
 			} else if (wasRemembered) {
 				a_state.off = false;
 				a_state.roles.clear();
+				a_state.noArms.clear();
 				a_state.remembered = 0;
 				a_state.RestartSampling();
 				logger::info("thread {} '{}': override remembered for the previous animation or heights no longer applies", a_state.threadID, a_state.nodeID);
@@ -611,7 +614,7 @@ namespace OAA
 			a.sampleLift = 0.0f;
 		}
 
-		Overrides::Entry ov{ state.off, state.roles };
+		Overrides::Entry ov{ state.off, state.roles, state.noArms };
 		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}{}", state.threadID, state.nodeID, count,
 			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]",
 			ov.Empty() ? ""s : " [manual override: " + Overrides::Describe(ov) + "]");
@@ -646,6 +649,7 @@ namespace OAA
 				x.pose = a.creature ? "creature" : a.lying ? "lying" : a.kneeling ? "kneeling" : a.grounded ? "standing" : "lifted";
 				x.offset = a.currentWorld;
 				x.role = t.Role(i);
+				x.noArms = t.NoArms(i);
 				v.actors.push_back(std::move(x));
 			}
 			out.push_back(std::move(v));
@@ -654,11 +658,11 @@ namespace OAA
 		return out;
 	}
 
-	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, int8_t a_remember)
+	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, int8_t a_remember)
 	{
 		std::string key, heightsKey;
 		int8_t before = 0;
-		Overrides::Entry e{ a_off, a_roles };
+		Overrides::Entry e{ a_off, a_roles, a_noArms };
 		{
 			std::scoped_lock lock(_lock);
 			const auto it = _threads.find(a_threadID);
@@ -667,8 +671,10 @@ namespace OAA
 			}
 			auto& t = it->second;
 			const bool changed = t.off != a_off || t.roles != a_roles;
+			const bool armsChanged = t.noArms != a_noArms;
 			t.off = a_off;
 			t.roles = a_roles;
+			t.noArms = a_noArms;  // read every frame by the arm IK: no re-measuring needed
 			key = t.overrideKey;
 			heightsKey = t.heightKey.empty() || key.empty() ? ""s : Overrides::WithHeights(key, t.heightKey);
 			if (a_remember == 2 && heightsKey.empty()) {
@@ -679,6 +685,8 @@ namespace OAA
 			t.remembered = a_remember;
 			if (changed) {
 				t.RestartSampling();  // stage mode: average the stage again with the new roles
+			}
+			if (changed || armsChanged) {
 				logger::info("thread {} '{}': manual override: {}", a_threadID, t.nodeID, Overrides::Describe(e));
 			}
 		}
@@ -1537,7 +1545,9 @@ namespace OAA
 				float best = 1e9f;
 				RE::NiPoint3 desired = handPos;
 				const std::string* target = nullptr;
-				if (active) {
+				// arm IK turned off for this actor in "Running scenes": no target, so the hands
+				// ease back to the animation (fSmoothSeconds) like a hand that let go
+				if (active && !a_state.NoArms(i)) {
 					// carry fallback: the carrier's arms are scaled with him, the carried body with
 					// her, so no single body offset fits both the hand behind the back and the arm
 					// under the knees; each hand reaches for the nearest of back / thighs instead

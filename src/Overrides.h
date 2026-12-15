@@ -15,10 +15,12 @@ namespace OAA::Overrides
 	{
 		bool off = false;           // no correction at all in this scene (body, legs, arms, neck)
 		std::vector<int8_t> roles;  // per position; missing = kAuto
+		std::vector<int8_t> noArms;  // per position: 1 = arm IK off for this actor; missing = 0
 
 		bool Empty() const
 		{
-			return !off && std::ranges::all_of(roles, [](int8_t r) { return r == kAuto; });
+			return !off && std::ranges::all_of(roles, [](int8_t r) { return r == kAuto; }) &&
+			       std::ranges::all_of(noArms, [](int8_t x) { return x == 0; });
 		}
 	};
 

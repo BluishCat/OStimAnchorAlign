@@ -108,6 +108,7 @@ namespace OAA
 				std::string pose;  // standing / kneeling / lying / lifted
 				RE::NiPoint3 offset{};
 				int8_t role = 0;
+				bool noArms = false;  // arm IK off for this actor (manual override)
 			};
 			int32_t threadID = -1;
 			std::string nodeID;
@@ -121,7 +122,7 @@ namespace OAA
 		std::vector<SceneView> RunningScenes();
 		// any thread: set the override of a running scene; a_remember (SceneView::remembered)
 		// stores it for its animation or for its animation at the current heights
-		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, int8_t a_remember);
+		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, int8_t a_remember);
 
 	private:
 		struct ArmState
@@ -345,7 +346,9 @@ namespace OAA
 			bool off = false;
 			int8_t remembered = 0;  // SceneView::remembered
 			std::vector<int8_t> roles;
+			std::vector<int8_t> noArms;  // per position: 1 = arm IK off for that actor
 			int8_t Role(size_t a_i) const { return a_i < roles.size() ? roles[a_i] : int8_t{ 0 }; }
+			bool NoArms(size_t a_i) const { return a_i < noArms.size() && noArms[a_i] != 0; }
 			void RestartSampling()
 			{
 				timer = 0.0f;

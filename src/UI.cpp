@@ -267,20 +267,23 @@ namespace OAA::UI
 			SeparatorText(T("Running scenes", "実行中のシーン"));
 			const auto scenes = a_aligner.RunningScenes();
 			if (scenes.empty()) {
-				TextDisabled("%s", T("No scene is running. Open this menu during a scene to choose who moves.",
-									   "実行中のシーンはありません。シーン中にこのメニューを開くと、誰を動かすかを選べます。"));
+				TextDisabled("%s", T("No scene is running. Open this menu during a scene to choose who moves and whose hands reach.",
+									   "実行中のシーンはありません。シーン中にこのメニューを開くと、誰を動かすか、誰の手を届かせるかを選べます。"));
 				return;
 			}
-			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. Changes apply at once (in per-stage mode after the stage is measured again).",
-				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。変更はすぐに反映されます（ステージごとに固定の方式では、ステージを測り直した後）。");
+			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. \"Hands\": \"As animated\" turns the arm IK off for this actor in this scene (for scenes where a bent arm goes into a body); the hands ease back right away. Changes apply at once (body: in per-stage mode after the stage is measured again).",
+				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。「手」：「アニメのまま」にすると、このシーンではこの人の腕のIKを止めます（曲げた腕が体にめり込むシーン用）。手はすぐ元に戻ります。変更はすぐに反映されます（体の補正は、ステージごとに固定の方式ではステージを測り直した後）。");
 			const char* roleItems[] = { T("Auto", "自動"), T("Stays in place", "動かさない"), T("Takes the whole correction", "補正を全部引き受ける") };
+			const char* handItems[] = { T("Reach the partner", "相手に届かせる"), T("As animated", "アニメのまま") };
 			for (const auto& s : scenes) {
 				PushID(s.threadID);
 				Text("%s", std::format("{} {}: {}", s.threadID >= 1000 ? "SexLab" : "OStim", s.threadID >= 1000 ? s.threadID - 1000 : s.threadID, s.nodeID).c_str());
 				bool off = s.off;
 				std::vector<int8_t> roles;
+				std::vector<int8_t> noArms;
 				for (const auto& a : s.actors) {
 					roles.push_back(a.role);
+					noArms.push_back(a.noArms ? 1 : 0);
 				}
 				bool changed = false;
 				if (Checkbox(L("No correction in this scene", "このシーンは補正しない", "off").c_str(), &off)) {
@@ -298,12 +301,30 @@ namespace OAA::UI
 					if (a.creature) {
 						TextDisabled("%s", T("(creatures are never moved)", "（クリーチャーは動かしません）"));
 					} else {
+						// one labelled row per thing the override decides: the body (who moves), the hands (arm IK)
+						Indent();
 						int r = a.role;
 						SetNextItemWidth(260.0f);
-						if (Combo("##role", &r, roleItems, 3)) {
+						if (Combo(L("Body", "体", "role").c_str(), &r, roleItems, 3)) {
 							roles[i] = static_cast<int8_t>(r);
 							changed = true;
 						}
+						// the VR player's arms are only bent with [VR] bMovePlayer
+						if (!(REL::Module::IsVR() && a.player && !g_cfg.vrMovePlayer)) {
+							BeginDisabled(!g_cfg.armIK);
+							int h = a.noArms ? 1 : 0;
+							SetNextItemWidth(260.0f);
+							if (Combo(L("Hands", "手", "hands").c_str(), &h, handItems, 2)) {
+								noArms[i] = static_cast<int8_t>(h);
+								changed = true;
+							}
+							EndDisabled();
+							if (!g_cfg.armIK) {
+								SameLine();
+								TextDisabled("%s", T("(arm IK is off on the page \"1. Basic\")", "（「1. 基本」ページで腕のIKがオフ）"));
+							}
+						}
+						Unindent();
 					}
 					PopID();
 				}
@@ -331,7 +352,7 @@ namespace OAA::UI
 					"OStimのアライメントと同じく、このアニメとこの身長の組み合わせだけに保存します（ポジションごとのスケール×100を上の一覧の順に並べたもの）。同じアニメを同じ身長の組み合わせで再生するとこちらを使い、身長が違うときはアニメ全体の設定（あれば）を使います。チェックを外すと忘れます。");
 				if (changed || rememberChanged || heightsChanged) {
 					const int8_t mode = heightsChanged ? (rememberHeights ? 2 : 0) : rememberChanged ? (remember ? 1 : 0) : s.remembered;
-					a_aligner.SetOverride(s.threadID, off, roles, mode);
+					a_aligner.SetOverride(s.threadID, off, roles, noArms, mode);
 				}
 				PopID();
 			}
@@ -408,8 +429,8 @@ namespace OAA::UI
 			auto& aligner = Aligner::Get();
 			RenderStatus(aligner);
 			if (const auto n = aligner.RunningScenes().size(); n > 0) {
-				TextDisabled("%s", std::format("{} {}", n, T("scene(s) running: to choose who moves, open the page \"2. Running scenes\".",
-															   "件のシーンが実行中です。動かす人を選ぶには「2. 実行中のシーン」ページを開いてください。"))
+				TextDisabled("%s", std::format("{} {}", n, T("scene(s) running: to choose who moves or whose hands reach, open the page \"2. Running scenes\".",
+															   "件のシーンが実行中です。動かす人や手を届かせる人を選ぶには「2. 実行中のシーン」ページを開いてください。"))
 									   .c_str());
 			}
 
@@ -482,6 +503,8 @@ namespace OAA::UI
 			TextDisabled("%s", T("Fine-tuning for each feature is on the page \"3. Advanced\".", "機能ごとの細かい調整は「3. 詳細設定」ページにあります。"));
 			Check("Bend knees of tall standing actors", "背の高い側の膝を曲げる", "legik", &g_cfg.legIK);
 			Check("Make touching hands reach", "触る手を相手に届かせる", "armik", &g_cfg.armIK);
+			Help("Touching hands (groping, holding, handjob ...) bend the arm so the palm reaches the partner. To turn it off for one actor in one scene, use \"Hands\" on the page \"2. Running scenes\".",
+				"触る手（揉む、つかむ、手コキなど）の腕を曲げて、手のひらを相手に届かせます。特定のシーンの特定の人だけ止めるには、「2. 実行中のシーン」ページの「手」を使ってください。");
 			Check("Turn the head so mouths meet", "首と頭を回して口を届かせる", "neckik", &g_cfg.neckIK);
 			Help("When the body correction can't line up the mouths (for example a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches. The player's head is never turned in VR.",
 				"体全体の補正だけでは口が合わないとき（セックス中のキスなど、腰が優先されるステージ）、首と頭を回して口を届かせます。VRではプレイヤーの頭は動かしません。");
@@ -588,6 +611,7 @@ namespace OAA::UI
 			}
 
 			if (Section("Arm IK", "腕のIK", "secarm", g_cfg.armIK)) {
+				TextDisabled("%s", T("Off for one actor in one scene: \"Hands\" on the page \"2. Running scenes\".", "特定のシーンの特定の人だけ止める：「2. 実行中のシーン」ページの「手」"));
 				BeginDisabled(!g_cfg.armIK);
 				Slider("Touch distance", "触っているとみなす距離", "reach", &g_cfg.handReach, 1.0f, 50.0f, "%.0f");
 				Slider("Max hand shift", "手の移動の上限", "maxshift", &g_cfg.maxHandShift, 0.0f, 80.0f, "%.0f");
