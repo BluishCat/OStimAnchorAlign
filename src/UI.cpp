@@ -271,19 +271,23 @@ namespace OAA::UI
 									   "実行中のシーンはありません。シーン中にこのメニューを開くと、誰を動かすか、誰の手を届かせるかを選べます。"));
 				return;
 			}
-			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. \"Hands\": \"As animated\" turns the arm IK off for this actor in this scene (for scenes where a bent arm goes into a body); the hands ease back right away. Changes apply at once (body: in per-stage mode after the stage is measured again).",
-				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。「手」：「アニメのまま」にすると、このシーンではこの人の腕のIKを止めます（曲げた腕が体にめり込むシーン用）。手はすぐ元に戻ります。変更はすぐに反映されます（体の補正は、ステージごとに固定の方式ではステージを測り直した後）。");
+			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. \"Hands\": \"As animated\" turns the arm IK off for this actor in this scene (for scenes where a bent arm goes into a body); the hands ease back right away. \"Pose\": sets how this actor's pose is read instead of measuring it from the bone heights (which can tip either way with the actor's height in the same scene); it decides how the actor may move: standing only goes down (knees bend), kneeling can raise the hips, lying / sitting is not moved up or down, lifted takes the height difference. Changes apply at once (body and pose: in per-stage mode after the stage is measured again).",
+				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。「手」：「アニメのまま」にすると、このシーンではこの人の腕のIKを止めます（曲げた腕が体にめり込むシーン用）。手はすぐ元に戻ります。「姿勢」：この人の姿勢を、ボーンの高さから測る代わりに指定します（同じシーンでも身長しだいで判定が変わることがあるため）。姿勢で動き方が決まります：立っている＝下にだけ動く（膝を曲げる）、膝立ち＝腰を上げられる、寝ている・座っている＝上下に動かさない、浮いている＝高さの差を引き受ける。変更はすぐに反映されます（体と姿勢は、ステージごとに固定の方式ではステージを測り直した後）。");
 			const char* roleItems[] = { T("Auto", "自動"), T("Stays in place", "動かさない"), T("Takes the whole correction", "補正を全部引き受ける") };
 			const char* handItems[] = { T("Reach the partner", "相手に届かせる"), T("As animated", "アニメのまま") };
+			const char* poseItems[] = { T("Auto (from the bones)", "自動（ボーンから判定）"), T("Standing", "立っている"), T("Kneeling", "膝立ち"),
+				T("Lying / sitting", "寝ている・座っている"), T("Lifted (off the floor)", "浮いている（持ち上げ）") };
 			for (const auto& s : scenes) {
 				PushID(s.threadID);
 				Text("%s", std::format("{} {}: {}", s.threadID >= 1000 ? "SexLab" : "OStim", s.threadID >= 1000 ? s.threadID - 1000 : s.threadID, s.nodeID).c_str());
 				bool off = s.off;
 				std::vector<int8_t> roles;
 				std::vector<int8_t> noArms;
+				std::vector<int8_t> poses;
 				for (const auto& a : s.actors) {
 					roles.push_back(a.role);
 					noArms.push_back(a.noArms ? 1 : 0);
+					poses.push_back(a.poseOverride);
 				}
 				bool changed = false;
 				if (Checkbox(L("No correction in this scene", "このシーンは補正しない", "off").c_str(), &off)) {
@@ -295,7 +299,7 @@ namespace OAA::UI
 					PushID(static_cast<int>(i));
 					const char* pose = a.pose == "creature" ? T("creature", "クリーチャー") : a.pose == "lying" ? T("lying", "寝ている") :
 					                   a.pose == "kneeling"  ? T("kneeling", "膝立ち") : a.pose == "standing" ? T("standing", "立っている") : T("lifted", "浮いている");
-					Text("%s", std::format("{}: {}{} - {}, {} {:.2f}, {} {:+.1f} / {:+.1f}", i, a.name, a.player ? " (player)" : "", pose, T("height", "身長"), a.height,
+					Text("%s", std::format("{}: {}{} - {}{}, {} {:.2f}, {} {:+.1f} / {:+.1f}", i, a.name, a.player ? " (player)" : "", pose, a.poseOverride ? T(" (set by hand)", "（指定）") : "", T("height", "身長"), a.height,
 								   T("offset (side / up)", "補正（横／上下）"), std::sqrt(a.offset.x * a.offset.x + a.offset.y * a.offset.y), a.offset.z)
 								   .c_str());
 					if (a.creature) {
@@ -307,6 +311,12 @@ namespace OAA::UI
 						SetNextItemWidth(260.0f);
 						if (Combo(L("Body", "体", "role").c_str(), &r, roleItems, 3)) {
 							roles[i] = static_cast<int8_t>(r);
+							changed = true;
+						}
+						int p = std::clamp<int>(a.poseOverride, 0, 4);
+						SetNextItemWidth(260.0f);
+						if (Combo(L("Pose", "姿勢", "pose").c_str(), &p, poseItems, 5)) {
+							poses[i] = static_cast<int8_t>(p);
 							changed = true;
 						}
 						// the VR player's arms are only bent with [VR] bMovePlayer
@@ -352,7 +362,7 @@ namespace OAA::UI
 					"OStimのアライメントと同じく、このアニメとこの身長の組み合わせだけに保存します（ポジションごとのスケール×100を上の一覧の順に並べたもの）。同じアニメを同じ身長の組み合わせで再生するとこちらを使い、身長が違うときはアニメ全体の設定（あれば）を使います。チェックを外すと忘れます。");
 				if (changed || rememberChanged || heightsChanged) {
 					const int8_t mode = heightsChanged ? (rememberHeights ? 2 : 0) : rememberChanged ? (remember ? 1 : 0) : s.remembered;
-					a_aligner.SetOverride(s.threadID, off, roles, noArms, mode);
+					a_aligner.SetOverride(s.threadID, off, roles, noArms, poses, mode);
 				}
 				PopID();
 			}
@@ -580,6 +590,10 @@ namespace OAA::UI
 				Slider("Sample time (s)", "計測時間（秒）", "sample", &g_cfg.sampleSeconds, 0.1f, 5.0f);
 				Slider("Standing: foot height", "立っている判定：足の高さ", "grounded", &g_cfg.groundedHeight, 0.0f, 60.0f, "%.0f");
 				Slider("Lying: pelvis/chest height", "寝そべり判定：骨盤・胸の高さ", "lying", &g_cfg.lyingHeight, 0.0f, 60.0f, "%.0f");
+				PushTextWrapPos(0.0f);
+				TextDisabled("%s", T("To set the pose of one actor in one scene by hand: \"Pose\" on the page \"2. Running scenes\".",
+									   "特定のシーンの特定の人だけ姿勢を指定する：「2. 実行中のシーン」ページの「姿勢」"));
+				PopTextWrapPos();
 			}
 
 			if (Section("Leg IK", "脚のIK", "secleg", g_cfg.legIK)) {
@@ -732,6 +746,8 @@ namespace OAA::UI
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
 				InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
+				// the buttons below need a scene id: greyed out (with a hint) instead of doing nothing
+				BeginDisabled(!ostimScene[0]);
 				if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
 					TestScene::Start(TestScene::Framework::kOStim, ostimScene);
 				}
@@ -742,6 +758,10 @@ namespace OAA::UI
 				SameLine();
 				if (Button(L("Warp and end at once", "ワープして即終了", "testwarpstop").c_str()) && ostimScene[0]) {
 					TestScene::Warp(ostimScene, true);
+				}
+				EndDisabled();
+				if (!ostimScene[0]) {
+					TextDisabled("%s", T("Pick a preset or type an OStim scene id first.", "先にプリセットを選ぶか、OStimのシーンIDを入力してください。"));
 				}
 				Help("Starts OStim directly at this scene id (the scene file name without .json), with the same partner as \"Start scene\". The male is put in the male slot.",
 					"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");

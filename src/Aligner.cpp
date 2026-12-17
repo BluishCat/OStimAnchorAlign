@@ -404,7 +404,7 @@ namespace OAA
 			}
 			const bool wasRemembered = a_state.remembered != 0;
 			if (e) {
-				const bool changed = a_state.off != e->off || a_state.roles != e->roles;
+				const bool changed = a_state.off != e->off || a_state.roles != e->roles || a_state.poses != e->poses;
 				const bool armsChanged = a_state.noArms != e->noArms;
 				if (!changed && !armsChanged && a_state.remembered == mode) {
 					return;
@@ -412,6 +412,7 @@ namespace OAA
 				a_state.off = e->off;
 				a_state.roles = e->roles;
 				a_state.noArms = e->noArms;
+				a_state.poses = e->poses;
 				a_state.remembered = mode;
 				if (changed) {
 					a_state.RestartSampling();
@@ -421,6 +422,7 @@ namespace OAA
 				a_state.off = false;
 				a_state.roles.clear();
 				a_state.noArms.clear();
+				a_state.poses.clear();
 				a_state.remembered = 0;
 				a_state.RestartSampling();
 				logger::info("thread {} '{}': override remembered for the previous animation or heights no longer applies", a_state.threadID, a_state.nodeID);
@@ -614,7 +616,7 @@ namespace OAA
 			a.sampleLift = 0.0f;
 		}
 
-		Overrides::Entry ov{ state.off, state.roles, state.noArms };
+		Overrides::Entry ov{ state.off, state.roles, state.noArms, state.poses };
 		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}{}", state.threadID, state.nodeID, count,
 			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]",
 			ov.Empty() ? ""s : " [manual override: " + Overrides::Describe(ov) + "]");
@@ -650,6 +652,7 @@ namespace OAA
 				x.offset = a.currentWorld;
 				x.role = t.Role(i);
 				x.noArms = t.NoArms(i);
+				x.poseOverride = t.Pose(i);
 				v.actors.push_back(std::move(x));
 			}
 			out.push_back(std::move(v));
@@ -658,11 +661,11 @@ namespace OAA
 		return out;
 	}
 
-	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, int8_t a_remember)
+	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, int8_t a_remember)
 	{
 		std::string key, heightsKey;
 		int8_t before = 0;
-		Overrides::Entry e{ a_off, a_roles, a_noArms };
+		Overrides::Entry e{ a_off, a_roles, a_noArms, a_poses };
 		{
 			std::scoped_lock lock(_lock);
 			const auto it = _threads.find(a_threadID);
@@ -670,10 +673,11 @@ namespace OAA
 				return;
 			}
 			auto& t = it->second;
-			const bool changed = t.off != a_off || t.roles != a_roles;
+			const bool changed = t.off != a_off || t.roles != a_roles || t.poses != a_poses;
 			const bool armsChanged = t.noArms != a_noArms;
 			t.off = a_off;
 			t.roles = a_roles;
+			t.poses = a_poses;  // read by the pose classification; the restart below re-latches the classes
 			t.noArms = a_noArms;  // read every frame by the arm IK: no re-measuring needed
 			key = t.overrideKey;
 			heightsKey = t.heightKey.empty() || key.empty() ? ""s : Overrides::WithHeights(key, t.heightKey);
@@ -2435,6 +2439,28 @@ namespace OAA
 			if (settled) {
 				a.kneelingLatch = a.kneeling;
 			}
+			// manual override (menu "Running scenes"): the pose class is set by hand for this actor
+			// instead of read from the bone heights, so it can't tip with the actor's height
+			if (a.poseForced) {
+				// back to auto: drop the hand-set classes so the next frames read the bones again
+				// (a latched "lying" would otherwise force a resample and use a remeasure)
+				a.lyingLatch = a.kneelingLatch = a.groundedLatch = false;
+				a.grounded = a.supportHeight < cfg.groundedHeight * a.height || lyingNow;
+				a.lying = lyingNow;
+				a.seated = a.seated && a.lying;
+				a.kneeling = a.grounded && !a.lying && kneelNow;
+			}
+			a.poseForced = false;
+			if (const auto p = a_state.Pose(static_cast<size_t>(&a - a_state.actors.data())); p > Overrides::kPoseAuto && p < Overrides::kPoseCount) {
+				a.poseForced = true;
+				a.lying = p == Overrides::kPoseLying;
+				a.seated = a.lying && (a.seated || seatedNow);
+				a.kneeling = p == Overrides::kPoseKneeling;
+				a.grounded = p != Overrides::kPoseLifted;
+				a.lyingLatch = a.lying;
+				a.kneelingLatch = a.kneeling;
+				a.groundedLatch = a.grounded;
+			}
 			// The class latched right after fSettleSeconds can be the previous stage's pose still
 			// blending out (OStim's transition from a lying stage into all fours took ~1 s): pelvis
 			// and chest well above the surface while latched as lying, or the knees well off it while
@@ -2444,7 +2470,7 @@ namespace OAA
 				// fours the player's pelvis was only 4.5 over fLyingHeight x scale)
 				const bool wrongLying = a.lyingLatch && !lyingNow && !seatedNow && std::min(pelvisZ, chestZ) > (cfg.lyingHeight + 3.0f) * a.height;
 				const bool wrongKneel = a.kneelingLatch && !kneelNow && kneeZ < 1e8f && kneeZ > (cfg.kneelHeight + 6.0f) * a.height;
-				a.latchWrongFor = settled && (wrongLying || wrongKneel) ? a.latchWrongFor + a_delta : 0.0f;
+				a.latchWrongFor = settled && !a.poseForced && (wrongLying || wrongKneel) ? a.latchWrongFor + a_delta : 0.0f;
 				if (a.latchWrongFor > 0.3f && a_state.remeasured < 2 && a_state.timer < cfg.settleSeconds + cfg.sampleSeconds + 2.0f) {
 					remeasure = std::format("actor {} latched as {} but pelvis{:+.1f} chest{:+.1f} knee{:+.1f} above the surface", &a - a_state.actors.data(),
 						wrongLying ? "lying" : "kneeling", pelvisZ, chestZ, kneeZ);
@@ -3536,6 +3562,9 @@ namespace OAA
 					s += std::format(" [{}] scene scale={:.3f}", i, a.sceneScale);
 				}
 				s += std::format(" [{}] h={:.3f} heel={:.1f} shoes={:.1f} restored={:.1f}{} offset={}", i, a.height, a.heelWorld.z, a.shoeHeel, a.restoreLocal, a.seated ? " seated" : a.lying ? " lying" : a.grounded ? (a.kneeling ? " kneeling" : " grounded") : " lifted", Fmt(avg));
+				if (a.poseForced) {
+					s += " (pose set by hand)";
+				}
 				if (a.tiptoe > 0.05f) {
 					s += std::format(" tiptoe {:.1f}", a.tiptoe);
 				}

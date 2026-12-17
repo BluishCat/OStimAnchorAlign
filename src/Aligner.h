@@ -109,6 +109,7 @@ namespace OAA
 				RE::NiPoint3 offset{};
 				int8_t role = 0;
 				bool noArms = false;  // arm IK off for this actor (manual override)
+				int8_t poseOverride = 0;  // Overrides::Pose set by hand (0 = read from the bones)
 			};
 			int32_t threadID = -1;
 			std::string nodeID;
@@ -122,7 +123,7 @@ namespace OAA
 		std::vector<SceneView> RunningScenes();
 		// any thread: set the override of a running scene; a_remember (SceneView::remembered)
 		// stores it for its animation or for its animation at the current heights
-		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, int8_t a_remember);
+		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, int8_t a_remember);
 
 	private:
 		struct ArmState
@@ -225,6 +226,7 @@ namespace OAA
 			bool kneelingLatch = false;
 			bool lying = false;          // pelvis or chest on the floor
 			bool lyingLatch = false;
+			bool poseForced = false;     // pose class set by hand (manual override)
 			float latchWrongFor = 0.0f;  // seconds the pose has clearly contradicted the latched class
 			float kneelRiseMax = 0.0f;   // how far the hips can rise before the thighs are upright
 			// surface probe (collision under the bones): world z of the surface under each of
@@ -349,6 +351,8 @@ namespace OAA
 			std::vector<int8_t> noArms;  // per position: 1 = arm IK off for that actor
 			int8_t Role(size_t a_i) const { return a_i < roles.size() ? roles[a_i] : int8_t{ 0 }; }
 			bool NoArms(size_t a_i) const { return a_i < noArms.size() && noArms[a_i] != 0; }
+			std::vector<int8_t> poses;  // per position: Overrides::Pose set by hand
+			int8_t Pose(size_t a_i) const { return a_i < poses.size() ? poses[a_i] : int8_t{ 0 }; }
 			void RestartSampling()
 			{
 				timer = 0.0f;

@@ -11,16 +11,30 @@ namespace OAA::Overrides
 		kTake = 2,  // takes the whole body correction: the others stay, the floor rules don't hold it
 	};
 
+	// pose class set by hand instead of read from the bone heights (fGroundedHeight, fLyingHeight,
+	// fKneelHeight x scale), which can tip either way with the actor's height in the same scene
+	enum Pose : int8_t
+	{
+		kPoseAuto = 0,
+		kPoseStanding = 1,  // feet on the floor: only goes down (knees bend)
+		kPoseKneeling = 2,  // knees on the floor, hips up
+		kPoseLying = 3,     // pelvis or chest on the floor / a seat: not moved up or down
+		kPoseLifted = 4,    // off the floor (held, carried): takes the height difference
+		kPoseCount
+	};
+
 	struct Entry
 	{
 		bool off = false;           // no correction at all in this scene (body, legs, arms, neck)
 		std::vector<int8_t> roles;  // per position; missing = kAuto
 		std::vector<int8_t> noArms;  // per position: 1 = arm IK off for this actor; missing = 0
+		std::vector<int8_t> poses;   // per position: Pose; missing = kPoseAuto
 
 		bool Empty() const
 		{
 			return !off && std::ranges::all_of(roles, [](int8_t r) { return r == kAuto; }) &&
-			       std::ranges::all_of(noArms, [](int8_t x) { return x == 0; });
+			       std::ranges::all_of(noArms, [](int8_t x) { return x == 0; }) &&
+			       std::ranges::all_of(poses, [](int8_t x) { return x == kPoseAuto; });
 		}
 	};
 

@@ -43,6 +43,12 @@ namespace OAA::Overrides
 						e.noArms.push_back(static_cast<int8_t>(on ? 1 : 0));
 					}
 				}
+				if (v.contains("pose") && v["pose"].is_array()) {
+					for (const auto& x : v["pose"]) {
+						const int p = x.is_number_integer() ? x.get<int>() : 0;
+						e.poses.push_back(static_cast<int8_t>(p > kPoseAuto && p < kPoseCount ? p : kPoseAuto));
+					}
+				}
 				if (!e.Empty()) {
 					g_entries.emplace(key, std::move(e));
 				}
@@ -60,11 +66,14 @@ namespace OAA::Overrides
 				if (std::ranges::any_of(e.noArms, [](int8_t x) { return x != 0; })) {
 					v["noArmIK"] = e.noArms;
 				}
+				if (std::ranges::any_of(e.poses, [](int8_t x) { return x != kPoseAuto; })) {
+					v["pose"] = e.poses;
+				}
 				scenes[key] = std::move(v);
 			}
 			nlohmann::json j;
 			j["comment"] =
-				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. noArmIK per position: 1 = arm IK off for that actor. off = no correction in this scene.";
+				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. noArmIK per position: 1 = arm IK off for that actor. pose per position: 0 = auto, 1 = standing, 2 = kneeling, 3 = lying / sitting, 4 = lifted. off = no correction in this scene.";
 			j["scenes"] = std::move(scenes);
 			std::error_code ec;
 			std::filesystem::create_directories(std::filesystem::path{ kPath }.parent_path(), ec);
@@ -140,6 +149,12 @@ namespace OAA::Overrides
 		for (size_t i = 0; i < a_entry.noArms.size(); ++i) {
 			if (a_entry.noArms[i]) {
 				s += std::format("{}{}=arm IK off", s.empty() ? "" : " ", i);
+			}
+		}
+		constexpr const char* kPoseNames[] = { "auto", "standing", "kneeling", "lying", "lifted" };
+		for (size_t i = 0; i < a_entry.poses.size(); ++i) {
+			if (const auto p = a_entry.poses[i]; p > kPoseAuto && p < kPoseCount) {
+				s += std::format("{}{}=pose {}", s.empty() ? "" : " ", i, kPoseNames[p]);
 			}
 		}
 		return s.empty() ? "auto" : s;
