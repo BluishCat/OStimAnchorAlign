@@ -271,10 +271,11 @@ namespace OAA::UI
 									   "実行中のシーンはありません。シーン中にこのメニューを開くと、誰を動かすか、誰の手を届かせるかを選べます。"));
 				return;
 			}
-			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. \"Hands\": \"As animated\" turns the arm IK off for this actor in this scene (for scenes where a bent arm goes into a body); the hands ease back right away. \"Pose\": sets how this actor's pose is read instead of measuring it from the bone heights (which can tip either way with the actor's height in the same scene); it decides how the actor may move: standing only goes down (knees bend), kneeling can raise the hips, lying / sitting is not moved up or down, lifted takes the height difference. Changes apply at once (body and pose: in per-stage mode after the stage is measured again).",
-				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。「手」：「アニメのまま」にすると、このシーンではこの人の腕のIKを止めます（曲げた腕が体にめり込むシーン用）。手はすぐ元に戻ります。「姿勢」：この人の姿勢を、ボーンの高さから測る代わりに指定します（同じシーンでも身長しだいで判定が変わることがあるため）。姿勢で動き方が決まります：立っている＝下にだけ動く（膝を曲げる）、膝立ち＝腰を上げられる、寝ている・座っている＝上下に動かさない、浮いている＝高さの差を引き受ける。変更はすぐに反映されます（体と姿勢は、ステージごとに固定の方式ではステージを測り直した後）。");
+			Help("Overrides the automatic choice for one scene. \"Stays in place\": this actor is never moved (hands and neck still reach). \"Takes the whole correction\": this actor moves for everyone, also up and down, even if that lifts its feet off the floor or pushes them into it; the others stay. \"Hands\": \"As animated\" turns the arm IK off for this actor in this scene (for scenes where a bent arm goes into a body); the hands ease back right away. \"Legs\" / \"Neck\": \"As animated\" turns the leg IK / neck IK off for this actor in this scene; without leg IK the actor is handled as with leg IK off on the page \"1. Basic\": a standing actor is no longer lowered by bending the knees and stays at floor height (a height gap is then left to the neck), and without neck IK the head eases back to the animation (in a kiss the partner bends alone). \"Pose\": sets how this actor's pose is read instead of measuring it from the bone heights (which can tip either way with the actor's height in the same scene); it decides how the actor may move: standing only goes down (knees bend), kneeling can raise the hips, lying / sitting is not moved up or down, lifted takes the height difference. Changes apply at once (body and pose: in per-stage mode after the stage is measured again).",
+				"自動の選び方を、このシーンだけ上書きします。「動かさない」：この人は動かしません（手と首は届かせます）。「補正を全部引き受ける」：この人が全員分動きます。上下にも動くので、足が床から浮いたり床に沈んだりすることがあります。ほかの人は動かしません。「手」：「アニメのまま」にすると、このシーンではこの人の腕のIKを止めます（曲げた腕が体にめり込むシーン用）。手はすぐ元に戻ります。「脚」「首」：「アニメのまま」にすると、このシーンではこの人の脚のIK／首のIKを止めます。脚のIKを止めると「1. 基本」ページで脚のIKをオフにしたときと同じ扱いになり、立っている人を膝を曲げて下げず、床の高さのままにします（身長差は首で合わせることになります）。首のIKを止めると頭はアニメの向きに戻ります（キスでは相手だけが首を曲げます）。「姿勢」：この人の姿勢を、ボーンの高さから測る代わりに指定します（同じシーンでも身長しだいで判定が変わることがあるため）。姿勢で動き方が決まります：立っている＝下にだけ動く（膝を曲げる）、膝立ち＝腰を上げられる、寝ている・座っている＝上下に動かさない、浮いている＝高さの差を引き受ける。変更はすぐに反映されます（体と姿勢は、ステージごとに固定の方式ではステージを測り直した後）。");
 			const char* roleItems[] = { T("Auto", "自動"), T("Stays in place", "動かさない"), T("Takes the whole correction", "補正を全部引き受ける") };
 			const char* handItems[] = { T("Reach the partner", "相手に届かせる"), T("As animated", "アニメのまま") };
+			const char* legItems[] = { T("Bend to fit", "曲げて合わせる"), T("As animated", "アニメのまま") };
 			const char* poseItems[] = { T("Auto (from the bones)", "自動（ボーンから判定）"), T("Standing", "立っている"), T("Kneeling", "膝立ち"),
 				T("Lying / sitting", "寝ている・座っている"), T("Lifted (off the floor)", "浮いている（持ち上げ）") };
 			for (const auto& s : scenes) {
@@ -284,10 +285,14 @@ namespace OAA::UI
 				std::vector<int8_t> roles;
 				std::vector<int8_t> noArms;
 				std::vector<int8_t> poses;
+				std::vector<int8_t> noLegs;
+				std::vector<int8_t> noNeck;
 				for (const auto& a : s.actors) {
 					roles.push_back(a.role);
 					noArms.push_back(a.noArms ? 1 : 0);
 					poses.push_back(a.poseOverride);
+					noLegs.push_back(a.noLegs ? 1 : 0);
+					noNeck.push_back(a.noNeck ? 1 : 0);
 				}
 				bool changed = false;
 				if (Checkbox(L("No correction in this scene", "このシーンは補正しない", "off").c_str(), &off)) {
@@ -333,6 +338,30 @@ namespace OAA::UI
 								SameLine();
 								TextDisabled("%s", T("(arm IK is off on the page \"1. Basic\")", "（「1. 基本」ページで腕のIKがオフ）"));
 							}
+							BeginDisabled(!g_cfg.LegIKOn());
+							int l = a.noLegs ? 1 : 0;
+							SetNextItemWidth(260.0f);
+							if (Combo(L("Legs", "脚", "legs").c_str(), &l, legItems, 2)) {
+								noLegs[i] = static_cast<int8_t>(l);
+								changed = true;
+							}
+							EndDisabled();
+							if (!g_cfg.LegIKOn()) {
+								SameLine();
+								TextDisabled("%s", T("(leg IK is off)", "（脚のIKがオフ）"));
+							}
+							BeginDisabled(!g_cfg.neckIK);
+							int k = a.noNeck ? 1 : 0;
+							SetNextItemWidth(260.0f);
+							if (Combo(L("Neck", "首", "neck").c_str(), &k, handItems, 2)) {
+								noNeck[i] = static_cast<int8_t>(k);
+								changed = true;
+							}
+							EndDisabled();
+							if (!g_cfg.neckIK) {
+								SameLine();
+								TextDisabled("%s", T("(neck IK is off)", "（首のIKがオフ）"));
+							}
 						}
 						Unindent();
 					}
@@ -362,7 +391,7 @@ namespace OAA::UI
 					"OStimのアライメントと同じく、このアニメとこの身長の組み合わせだけに保存します（ポジションごとのスケール×100を上の一覧の順に並べたもの）。同じアニメを同じ身長の組み合わせで再生するとこちらを使い、身長が違うときはアニメ全体の設定（あれば）を使います。チェックを外すと忘れます。");
 				if (changed || rememberChanged || heightsChanged) {
 					const int8_t mode = heightsChanged ? (rememberHeights ? 2 : 0) : rememberChanged ? (remember ? 1 : 0) : s.remembered;
-					a_aligner.SetOverride(s.threadID, off, roles, noArms, poses, mode);
+					a_aligner.SetOverride(s.threadID, off, roles, noArms, poses, noLegs, noNeck, mode);
 				}
 				PopID();
 			}

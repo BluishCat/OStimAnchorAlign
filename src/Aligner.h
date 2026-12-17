@@ -110,6 +110,8 @@ namespace OAA
 				int8_t role = 0;
 				bool noArms = false;  // arm IK off for this actor (manual override)
 				int8_t poseOverride = 0;  // Overrides::Pose set by hand (0 = read from the bones)
+				bool noLegs = false;  // leg IK off for this actor (manual override)
+				bool noNeck = false;  // neck IK off for this actor (manual override)
 			};
 			int32_t threadID = -1;
 			std::string nodeID;
@@ -123,7 +125,7 @@ namespace OAA
 		std::vector<SceneView> RunningScenes();
 		// any thread: set the override of a running scene; a_remember (SceneView::remembered)
 		// stores it for its animation or for its animation at the current heights
-		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, int8_t a_remember);
+		void SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, const std::vector<int8_t>& a_noLegs, const std::vector<int8_t>& a_noNeck, int8_t a_remember);
 
 	private:
 		struct ArmState
@@ -353,6 +355,10 @@ namespace OAA
 			bool NoArms(size_t a_i) const { return a_i < noArms.size() && noArms[a_i] != 0; }
 			std::vector<int8_t> poses;  // per position: Overrides::Pose set by hand
 			int8_t Pose(size_t a_i) const { return a_i < poses.size() ? poses[a_i] : int8_t{ 0 }; }
+			std::vector<int8_t> noLegs;  // per position: 1 = leg IK off (solved as with leg IK off for that actor)
+			std::vector<int8_t> noNeck;  // per position: 1 = neck IK off for that actor
+			bool NoLegs(size_t a_i) const { return a_i < noLegs.size() && noLegs[a_i] != 0; }
+			bool NoNeck(size_t a_i) const { return a_i < noNeck.size() && noNeck[a_i] != 0; }
 			void RestartSampling()
 			{
 				timer = 0.0f;

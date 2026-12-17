@@ -404,8 +404,8 @@ namespace OAA
 			}
 			const bool wasRemembered = a_state.remembered != 0;
 			if (e) {
-				const bool changed = a_state.off != e->off || a_state.roles != e->roles || a_state.poses != e->poses;
-				const bool armsChanged = a_state.noArms != e->noArms;
+				const bool changed = a_state.off != e->off || a_state.roles != e->roles || a_state.poses != e->poses || a_state.noLegs != e->noLegs;
+				const bool armsChanged = a_state.noArms != e->noArms || a_state.noNeck != e->noNeck;
 				if (!changed && !armsChanged && a_state.remembered == mode) {
 					return;
 				}
@@ -413,6 +413,8 @@ namespace OAA
 				a_state.roles = e->roles;
 				a_state.noArms = e->noArms;
 				a_state.poses = e->poses;
+				a_state.noLegs = e->noLegs;
+				a_state.noNeck = e->noNeck;
 				a_state.remembered = mode;
 				if (changed) {
 					a_state.RestartSampling();
@@ -423,6 +425,8 @@ namespace OAA
 				a_state.roles.clear();
 				a_state.noArms.clear();
 				a_state.poses.clear();
+				a_state.noLegs.clear();
+				a_state.noNeck.clear();
 				a_state.remembered = 0;
 				a_state.RestartSampling();
 				logger::info("thread {} '{}': override remembered for the previous animation or heights no longer applies", a_state.threadID, a_state.nodeID);
@@ -616,7 +620,7 @@ namespace OAA
 			a.sampleLift = 0.0f;
 		}
 
-		Overrides::Entry ov{ state.off, state.roles, state.noArms, state.poses };
+		Overrides::Entry ov{ state.off, state.roles, state.noArms, state.poses, state.noLegs, state.noNeck };
 		logger::info("thread {} -> node '{}' ({} actors, {} actions, {} rules){}{}{}", state.threadID, state.nodeID, count,
 			actions.size(), state.constraints.size(), summary, settings.enabled ? "" : " [disabled in INI]",
 			ov.Empty() ? ""s : " [manual override: " + Overrides::Describe(ov) + "]");
@@ -653,6 +657,8 @@ namespace OAA
 				x.role = t.Role(i);
 				x.noArms = t.NoArms(i);
 				x.poseOverride = t.Pose(i);
+				x.noLegs = t.NoLegs(i);
+				x.noNeck = t.NoNeck(i);
 				v.actors.push_back(std::move(x));
 			}
 			out.push_back(std::move(v));
@@ -661,11 +667,11 @@ namespace OAA
 		return out;
 	}
 
-	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, int8_t a_remember)
+	void Aligner::SetOverride(int32_t a_threadID, bool a_off, const std::vector<int8_t>& a_roles, const std::vector<int8_t>& a_noArms, const std::vector<int8_t>& a_poses, const std::vector<int8_t>& a_noLegs, const std::vector<int8_t>& a_noNeck, int8_t a_remember)
 	{
 		std::string key, heightsKey;
 		int8_t before = 0;
-		Overrides::Entry e{ a_off, a_roles, a_noArms, a_poses };
+		Overrides::Entry e{ a_off, a_roles, a_noArms, a_poses, a_noLegs, a_noNeck };
 		{
 			std::scoped_lock lock(_lock);
 			const auto it = _threads.find(a_threadID);
@@ -673,12 +679,14 @@ namespace OAA
 				return;
 			}
 			auto& t = it->second;
-			const bool changed = t.off != a_off || t.roles != a_roles || t.poses != a_poses;
-			const bool armsChanged = t.noArms != a_noArms;
+			const bool changed = t.off != a_off || t.roles != a_roles || t.poses != a_poses || t.noLegs != a_noLegs;
+			const bool armsChanged = t.noArms != a_noArms || t.noNeck != a_noNeck;
 			t.off = a_off;
 			t.roles = a_roles;
 			t.poses = a_poses;  // read by the pose classification; the restart below re-latches the classes
 			t.noArms = a_noArms;  // read every frame by the arm IK: no re-measuring needed
+			t.noNeck = a_noNeck;  // same for the neck IK
+			t.noLegs = a_noLegs;  // changes how the actor may move up/down: re-measured like roles
 			key = t.overrideKey;
 			heightsKey = t.heightKey.empty() || key.empty() ? ""s : Overrides::WithHeights(key, t.heightKey);
 			if (a_remember == 2 && heightsKey.empty()) {
@@ -1023,8 +1031,10 @@ namespace OAA
 				}
 				auto& A = a_state.actors[ia];
 				auto& B = a_state.actors[ib];
-				const bool ea = eligible(ia);
-				const bool eb = mutual && eligible(ib);
+				// neck IK off for an actor in "Running scenes": no goal, so its head eases back to the
+				// animation (fSmoothSeconds) and a kissing partner bends the whole way
+				const bool ea = !a_state.NoNeck(ia) && eligible(ia);
+				const bool eb = mutual && !a_state.NoNeck(ib) && eligible(ib);
 				if ((!ea && !eb) || !A.root || !B.root) {
 					continue;
 				}
@@ -2283,7 +2293,7 @@ namespace OAA
 			if (a.lowered < 1.0f) {
 				a.lowered = 0.0f;
 				a.footFloor.fill(std::numeric_limits<float>::quiet_NaN());
-			} else if (on && cfg.LegIKOn() && cfg.keepFeetOnFloor) {
+			} else if (on && cfg.LegIKOn() && !a_state.NoLegs(ai) && cfg.keepFeetOnFloor) {
 				const auto rootPos = a.base;
 				if (--a.footProbeTimer <= 0 || (rootPos - a.footProbePos).Length() > 0.5f) {
 					a.footProbeTimer = 30;
@@ -2336,7 +2346,7 @@ namespace OAA
 			if (a.raised < 1.0f) {
 				a.raised = 0.0f;
 				a.footBelow.fill(std::numeric_limits<float>::quiet_NaN());
-			} else if (on && cfg.LegIKOn() && cfg.keepFeetOnFloor && cfg.tiptoeMax > 0.0f && !a.creature && !a.kneeling && !a.lying) {
+			} else if (on && cfg.LegIKOn() && !a_state.NoLegs(ai) && cfg.keepFeetOnFloor && cfg.tiptoeMax > 0.0f && !a.creature && !a.kneeling && !a.lying) {
 				const auto rootPos = a.base;
 				if (--a.dropProbeTimer <= 0 || (rootPos - a.dropProbePos).Length() > 0.5f) {
 					a.dropProbeTimer = 30;
@@ -2976,8 +2986,10 @@ namespace OAA
 			//  - a kneeling actor may go UP (thighs swing up, knees planted) up to kneelRiseMax, never down;
 			//  - a grounded actor tied to a lifted one keeps its height (the lifted one takes it all).
 			// Where both a standing and a kneeling actor could move, fKneelRiseShare decides who does more.
+			// leg IK can be off for single actors ("Running scenes"): those are solved as with leg IK off
+			auto legOn = [&](size_t i) { return cfg.LegIKOn() && !a_state.NoLegs(i); };
 			const bool kneelLift = cfg.LegIKOn() && cfg.kneelLift;
-			auto isKneeler = [&](size_t i) { return kneelLift && a_state.actors[i].kneeling; };
+			auto isKneeler = [&](size_t i) { return kneelLift && legOn(i) && a_state.actors[i].kneeling; };
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
 			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
@@ -2990,9 +3002,9 @@ namespace OAA
 			for (auto& r : rels) {
 				const bool ga = a_state.actors[r.a].grounded, gb = a_state.actors[r.b].grounded;
 				// A pinned VR player leaves the vertical correction to the grounded partner.
-				if (cfg.LegIKOn() && ga && !gb && !a_state.actors[r.b].vrPinned) {
+				if (legOn(r.a) && ga && !gb && !a_state.actors[r.b].vrPinned) {
 					zFix[r.a] = rest(r.a);
-				} else if (cfg.LegIKOn() && gb && !ga && !a_state.actors[r.a].vrPinned) {
+				} else if (legOn(r.b) && gb && !ga && !a_state.actors[r.a].vrPinned) {
 					zFix[r.b] = rest(r.b);
 				}
 			}
@@ -3011,7 +3023,7 @@ namespace OAA
 				const auto& a = a_state.actors[i];
 				if (!a.grounded || takes(i)) {
 					mobZ[i] = mobBase[i];
-				} else if (!cfg.LegIKOn()) {
+				} else if (!legOn(i)) {
 					mobZ[i] = cfg.groundedZMobility * mobBase[i];
 				} else if (isKneeler(i)) {
 					mobZ[i] = cfg.kneelRiseShare * mobBase[i];
@@ -3030,7 +3042,7 @@ namespace OAA
 					bool changed = false;
 					for (size_t i = 0; i < n; ++i) {
 						const auto& a = a_state.actors[i];
-						if (!a.grounded || !std::isnan(zFix[i]) || takes(i)) {
+						if (!a.grounded || !std::isnan(zFix[i]) || takes(i) || !legOn(i)) {
 							continue;
 						}
 						const float z = solved[i].z;
@@ -3066,7 +3078,7 @@ namespace OAA
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
 					for (const auto [s, p] : { std::pair{ ia, ib }, std::pair{ ib, ia } }) {
 						auto& as = a_state.actors[s];
-						if (as.kneeRise || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
+						if (as.kneeRise || !legOn(s) || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
 							continue;
 						}
 						std::string legInfo;
@@ -3091,7 +3103,7 @@ namespace OAA
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
 				auto standing = [&](size_t i) {
 					const auto& a = a_state.actors[i];
-					return a.grounded && !a.lying && !a.kneeling && !a.creature && (!a.vrPlayer || cfg.vrMovePlayer) && std::isnan(zFix0[i]) && !takes(i) && zPrior[i] <= 0.0f;
+					return legOn(i) && a.grounded && !a.lying && !a.kneeling && !a.creature && (!a.vrPlayer || cfg.vrMovePlayer) && std::isnan(zFix0[i]) && !takes(i) && zPrior[i] <= 0.0f;
 				};
 				bool any = false;
 				for (const auto& r : rels) {
@@ -3139,7 +3151,7 @@ namespace OAA
 			}
 			if (cfg.LegIKOn()) {
 				for (size_t i = 0; i < n; ++i) {
-					if (a_state.actors[i].grounded && !isKneeler(i) && !takes(i)) {
+					if (a_state.actors[i].grounded && legOn(i) && !isKneeler(i) && !takes(i)) {
 						solved[i].z = std::max(solved[i].z, zPrior[i] - cfg.maxLegDrop * a_state.actors[i].height);
 					}
 				}
@@ -3157,7 +3169,7 @@ namespace OAA
 				solved[i].z = a.lift;
 			} else if (a.kneeling) {
 				solved[i].z = std::max(solved[i].z, a.lift);
-			} else if (rels.empty() || (a.grounded && !cfg.LegIKOn())) {
+			} else if (rels.empty() || (a.grounded && (!cfg.LegIKOn() || a_state.NoLegs(i)))) {
 				// standing on the furniture, or along with a lifted partner (bLiftPartners); with rules
 				// and leg IK a standing actor already moves around its lift (zPrior)
 				solved[i].z = std::max(solved[i].z, a.lift);
@@ -3391,7 +3403,7 @@ namespace OAA
 				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below {})",
 					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered, stage.ready ? "the tilted stage's center" : "the highest partner's");
 			}
-			if (on && cfg.LegIKOn() && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && (kneelIK || standIK)) {
+			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && (kneelIK || standIK)) {
 				a.footRaiseApplied = kneelIK ? 0.0f : raise - dropBend;
 				if (!REL::Module::IsVR())
 					SetIK(a.formID, ikLocal, kneelIK);
@@ -3483,7 +3495,7 @@ namespace OAA
 			// onto the floor and the heels come up
 			a.tiptoe = 0.0f;
 			const float tipRise = std::max(a.currentWorld.z, 0.0f) + dropTip;
-			if (on && cfg.LegIKOn() && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK &&
+			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK &&
 				tipRise > 0.3f) {
 				bool still = a.tipWritten;
 				for (size_t k = 0; k < 2 && still; ++k) {

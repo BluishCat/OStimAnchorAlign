@@ -37,12 +37,17 @@ namespace OAA::Overrides
 						e.roles.push_back(static_cast<int8_t>(x == kStay || x == kTake ? x : kAuto));
 					}
 				}
-				if (v.contains("noArmIK") && v["noArmIK"].is_array()) {
-					for (const auto& x : v["noArmIK"]) {
-						const bool on = x.is_boolean() ? x.get<bool>() : x.is_number_integer() && x.get<int>() != 0;
-						e.noArms.push_back(static_cast<int8_t>(on ? 1 : 0));
+				auto flags = [&](const char* a_name, std::vector<int8_t>& a_out) {
+					if (v.contains(a_name) && v[a_name].is_array()) {
+						for (const auto& x : v[a_name]) {
+							const bool on = x.is_boolean() ? x.get<bool>() : x.is_number_integer() && x.get<int>() != 0;
+							a_out.push_back(static_cast<int8_t>(on ? 1 : 0));
+						}
 					}
-				}
+				};
+				flags("noArmIK", e.noArms);
+				flags("noLegIK", e.noLegs);
+				flags("noNeckIK", e.noNeck);
 				if (v.contains("pose") && v["pose"].is_array()) {
 					for (const auto& x : v["pose"]) {
 						const int p = x.is_number_integer() ? x.get<int>() : 0;
@@ -69,11 +74,17 @@ namespace OAA::Overrides
 				if (std::ranges::any_of(e.poses, [](int8_t x) { return x != kPoseAuto; })) {
 					v["pose"] = e.poses;
 				}
+				if (std::ranges::any_of(e.noLegs, [](int8_t x) { return x != 0; })) {
+					v["noLegIK"] = e.noLegs;
+				}
+				if (std::ranges::any_of(e.noNeck, [](int8_t x) { return x != 0; })) {
+					v["noNeckIK"] = e.noNeck;
+				}
 				scenes[key] = std::move(v);
 			}
 			nlohmann::json j;
 			j["comment"] =
-				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. noArmIK per position: 1 = arm IK off for that actor. pose per position: 0 = auto, 1 = standing, 2 = kneeling, 3 = lying / sitting, 4 = lifted. off = no correction in this scene.";
+				"Written by the in-game menu (Running scenes). roles per position: 0 = auto, 1 = stays in place, 2 = takes the whole correction. noArmIK / noLegIK / noNeckIK per position: 1 = arm / leg / neck IK off for that actor. pose per position: 0 = auto, 1 = standing, 2 = kneeling, 3 = lying / sitting, 4 = lifted. off = no correction in this scene.";
 			j["scenes"] = std::move(scenes);
 			std::error_code ec;
 			std::filesystem::create_directories(std::filesystem::path{ kPath }.parent_path(), ec);
@@ -146,9 +157,11 @@ namespace OAA::Overrides
 			const auto r = a_entry.roles[i];
 			s += std::format("{}{}={}", s.empty() ? "" : " ", i, r == kStay ? "stays" : r == kTake ? "takes all" : "auto");
 		}
-		for (size_t i = 0; i < a_entry.noArms.size(); ++i) {
-			if (a_entry.noArms[i]) {
-				s += std::format("{}{}=arm IK off", s.empty() ? "" : " ", i);
+		for (const auto& [v, what] : { std::pair{ &a_entry.noArms, "arm" }, std::pair{ &a_entry.noLegs, "leg" }, std::pair{ &a_entry.noNeck, "neck" } }) {
+			for (size_t i = 0; i < v->size(); ++i) {
+				if ((*v)[i]) {
+					s += std::format("{}{}={} IK off", s.empty() ? "" : " ", i, what);
+				}
 			}
 		}
 		constexpr const char* kPoseNames[] = { "auto", "standing", "kneeling", "lying", "lifted" };
