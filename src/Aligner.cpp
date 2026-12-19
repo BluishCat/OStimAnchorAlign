@@ -256,6 +256,28 @@ namespace OAA
 			return std::format("({:.2f}, {:.2f}, {:.2f})", p.x, p.y, p.z);
 		}
 
+		// diagnostic (actors sinking into outdoor terrain): where the skeleton's top nodes sit
+		// relative to the actor's position and 3D root (dz = world z - 3D root z)
+		std::string SkeletonDiag(RE::Actor* a_ref, RE::NiAVObject* a_root)
+		{
+			if (!a_ref || !a_root) {
+				return "(no 3D)"s;
+			}
+			const auto& r = a_root->world.translate;
+			std::string s = std::format("ref=({:.1f}, {:.1f}, {:.1f}) 3D root={}", a_ref->GetPositionX(), a_ref->GetPositionY(), a_ref->GetPositionZ(), Fmt(r));
+			static const std::array<std::pair<RE::BSFixedString, const char*>, 4> kNodes{ std::pair{ RE::BSFixedString{ "NPC" }, "NPC" },
+				std::pair{ RE::BSFixedString{ "NPC Root [Root]" }, "Root" }, std::pair{ RE::BSFixedString{ "NPC COM [COM ]" }, "COM" },
+				std::pair{ RE::BSFixedString{ "NPC Pelvis [Pelv]" }, "Pelvis" } };
+			for (const auto& [name, label] : kNodes) {
+				if (const auto n = a_root->GetObjectByName(name)) {
+					s += std::format(" {}: local={} dz={:.1f}", label, Fmt(n->local.translate), n->world.translate.z - r.z);
+				} else {
+					s += std::format(" {}: missing", label);
+				}
+			}
+			return s;
+		}
+
 		// SexLab position genders: which body parts a position has (-1 = unknown, anything goes)
 		bool HasPenis(int32_t a_gender) { return a_gender < 0 || a_gender == 0 || a_gender == 2; }
 		bool HasVagina(int32_t a_gender) { return a_gender < 0 || a_gender == 1 || a_gender == 3; }
@@ -802,6 +824,7 @@ namespace OAA
 		std::scoped_lock lock(_lock);
 		if (auto it = _threads.find(a_threadID); it != _threads.end()) {
 			for (auto& a : it->second.actors) {
+				_postStop.push_back({ a.handle, a.formID, a_threadID, 1.0f, 0 });
 				_pendingRestore.push_back(std::move(a));
 			}
 			_threads.erase(it);
@@ -1257,8 +1280,11 @@ namespace OAA
 		auto& t = a_actor.npcNode->local.translate;
 		if (Near(t, a_actor.lastWritten)) {
 			t = a_actor.lastWritten - a_actor.appliedLocal;
+		} else {
+			// somebody (NiOverride, heel mods) rewrote the node since; our offset is already gone
+			logger::info("actor {:08X}: NPC node changed since our last write, left as it is (now {}, we wrote {}, our share {})", a_actor.formID, Fmt(t),
+				Fmt(a_actor.lastWritten), Fmt(a_actor.appliedLocal));
 		}
-		// else: somebody (NiOverride, heel mods) rewrote the node since; our offset is already gone
 		a_actor.written = false;
 		a_actor.appliedLocal = {};
 	}
@@ -1863,6 +1889,25 @@ namespace OAA
 		}
 		_pendingRestore.clear();
 
+		// diagnostic: where each actor's skeleton is 1 s and 5 s after its scene ended
+		for (auto it = _postStop.begin(); it != _postStop.end();) {
+			it->wait -= dt;
+			if (it->wait > 0.0f) {
+				++it;
+				continue;
+			}
+			const auto ref = it->handle.get();
+			logger::info("thread {} actor {:08X}: {} s after the scene: {}", it->threadID, it->formID, it->step == 0 ? 1 : 5,
+				ref ? SkeletonDiag(ref.get(), ref->Get3D(false)) : "(gone)"s);
+			if (it->step == 0 && ref) {
+				it->step = 1;
+				it->wait = 4.0f;
+				++it;
+			} else {
+				it = _postStop.erase(it);
+			}
+		}
+
 		{
 			const auto ui = RE::UI::GetSingleton();
 			_gamePaused = ui && ui->GameIsPaused();
@@ -2157,6 +2202,22 @@ namespace OAA
 				a.height = 1.0f;
 			}
 			a.measuredHeight = a.height;
+			// diagnostic (Nexus report: actors sink into outdoor terrain and stay there): the skeleton
+			// normally stays at the actor; log when NPC Root is far above/below the 3D root, and again
+			// whenever it moves on by more than 20
+			if (npcRoot && !a.vrPlayer) {
+				const float dz = npcRoot->world.translate.z - root->world.translate.z;
+				if (std::fabs(dz) > 30.0f * a.height && (!a.skelWarned || std::fabs(dz - a.skelWarnedDz) > 20.0f)) {
+					a.skelWarned = true;
+					a.skelWarnedDz = dz;
+					logger::warn("thread {} node '{}' actor {:08X}: skeleton {:.1f} {} the actor - {}; ours: written={} last={} share={} paused={}", a_state.threadID,
+						a_state.nodeID, a.formID, std::fabs(dz), dz < 0.0f ? "below" : "above", SkeletonDiag(actor.get(), root), a.written, Fmt(a.lastWritten),
+						Fmt(a.appliedLocal), IsPaused());
+				} else if (a.skelWarned && std::fabs(dz) <= 30.0f * a.height) {
+					a.skelWarned = false;
+					logger::info("thread {} node '{}' actor {:08X}: skeleton back at the actor (dz {:.1f})", a_state.threadID, a_state.nodeID, a.formID, dz);
+				}
+			}
 			if (!a_state.heightSkipTag.empty()) {
 				a.sceneScale = a.height;  // reference height = own height: the animation already fits (overridden for creatures below)
 			}
@@ -3683,10 +3744,15 @@ namespace OAA
 						s += std::format(" neck->{}(w={:.2f} shift={} gap={} turn={:.0f} err={:.1f})", a.neck.target, a.neck.weight, Fmt(a.neck.delta),
 							Fmt(a.neck.gap), a.neck.angle * 57.3f, a.neck.lastError);
 					}
-					std::scoped_lock ikLock(_ikLock);
-					if (auto it = _ik.find(a.formID); it != _ik.end()) {
-						s += std::format(" IK(applied={} footErr={:.2f} survived={}/{})", it->second.applied, it->second.footError,
-							it->second.persisted, it->second.persisted + it->second.overwritten);
+					{
+						std::scoped_lock ikLock(_ikLock);
+						if (auto it = _ik.find(a.formID); it != _ik.end()) {
+							s += std::format(" IK(applied={} footErr={:.2f} survived={}/{})", it->second.applied, it->second.footError,
+								it->second.persisted, it->second.persisted + it->second.overwritten);
+						}
+					}
+					if (const auto ref = a.handle.get()) {
+						s += std::format(" skel[{}; ours: written={} last={} share={}]", SkeletonDiag(ref.get(), a.root), a.written, Fmt(a.lastWritten), Fmt(a.appliedLocal));
 					}
 				}
 				logger::info("thread {} t={:.1f}s rules={}:{}", a_state.threadID, a_state.timer, rels.size(), s);

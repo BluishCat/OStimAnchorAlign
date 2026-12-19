@@ -242,6 +242,8 @@ namespace OAA
 			bool onFurniture = false;    // a foot or knee rests on the scene's furniture (probe)
 			std::string heights;         // classification inputs relative to the scene base (log)
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)
+			bool skelWarned = false;     // diagnostic: skeleton far above/below the actor was logged
+			float skelWarnedDz = 0.0f;   // ... at this NPC Root height relative to the 3D root
 			// [LegIK] bKeepFeetOnFloor: floor (collision) under each foot, probed when the actor moved
 			std::array<float, 2> footFloor{ std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
 			RE::NiPoint3 footProbePos{ 1e9f, 1e9f, 1e9f };  // actor root position at the last foot probe
@@ -442,6 +444,16 @@ namespace OAA
 		static void ResolveRefs(SceneSnapshot& a_snapshot);
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
+		// diagnostic: skeleton position of each actor shortly after its scene ended
+		struct PostStopCheck
+		{
+			RE::ActorHandle handle;
+			RE::FormID formID = 0;
+			int32_t threadID = 0;
+			float wait = 0.0f;
+			int step = 0;
+		};
+		std::vector<PostStopCheck> _postStop;
 		Anchors _anchors;
 		bool _anchorsLoaded = false;
 	};
