@@ -190,7 +190,12 @@ namespace OAA
 			bool vrPinned = false;
 			bool written = false;
 			RE::NiPoint3 appliedLocal{};  // our share of npcNode->local.translate
-			RE::NiPoint3 lastWritten{};   // full local.translate we wrote last time
+			RE::NiPoint3 lastWritten{};   // full local.translate of writeNode we wrote last time
+			// node our direct (non-NST) offset goes into: "NPC Root" (the animation rewrites it every
+			// frame, so mods that edit the "NPC" node never take our offset into their base), the "NPC"
+			// node in VR (its post-animation leg IK runs after the animation would have wiped NPC Root)
+			RE::NiPointer<RE::NiAVObject> writeNode;
+			RE::NiPoint3 writtenNodeLocal{};  // appliedLocal as written, in writeNode's local space
 			RE::NiPoint3 currentWorld{};  // smoothed world-space offset in effect
 			RE::NiPoint3 sampleSum{};
 			RE::NiPoint3 offsetWorld{};   // currentWorld as a world displacement (currentWorld is in stage space on an NST stage)
@@ -387,6 +392,7 @@ namespace OAA
 		void UpdateManualMoves(ThreadState& a_state);
 		static void ReleaseArm(ArmState& a_arm);
 		static void ReleaseSpine(SpineState& a_spine);
+		static void RemoveDirectOffset(ActorState& a_actor);
 		void UpdateNecks(ThreadState& a_state, float a_delta);
 		static void ReleaseNeck(NeckState& a_neck);
 		bool _neckLogged = false;

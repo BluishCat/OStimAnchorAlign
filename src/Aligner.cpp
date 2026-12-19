@@ -1274,19 +1274,31 @@ namespace OAA
 			a_actor.staged = false;
 			a_actor.appliedLocal = {};
 		}
-		if (!a_actor.written || !a_actor.npcNode) {
+		RemoveDirectOffset(a_actor);
+	}
+
+	void Aligner::RemoveDirectOffset(ActorState& a_actor)
+	{
+		if (!a_actor.written) {
 			return;
 		}
-		auto& t = a_actor.npcNode->local.translate;
-		if (Near(t, a_actor.lastWritten)) {
-			t = a_actor.lastWritten - a_actor.appliedLocal;
-		} else {
-			// somebody (NiOverride, heel mods) rewrote the node since; our offset is already gone
-			logger::info("actor {:08X}: NPC node changed since our last write, left as it is (now {}, we wrote {}, our share {})", a_actor.formID, Fmt(t),
-				Fmt(a_actor.lastWritten), Fmt(a_actor.appliedLocal));
+		const auto node = a_actor.writeNode ? a_actor.writeNode : a_actor.npcNode;
+		if (node) {
+			auto& t = node->local.translate;
+			if (Near(t, a_actor.lastWritten)) {
+				t = a_actor.lastWritten - a_actor.writtenNodeLocal;
+				RE::NiUpdateData ud{};
+				node->Update(ud);
+			} else if (node == a_actor.npcNode) {
+				// somebody (NiOverride, heel mods) rewrote the node since; our offset is already gone
+				// (NPC Root: the animation rewrote it, as it does every frame)
+				logger::info("actor {:08X}: NPC node changed since our last write, left as it is (now {}, we wrote {}, our share {})", a_actor.formID, Fmt(t),
+					Fmt(a_actor.lastWritten), Fmt(a_actor.writtenNodeLocal));
+			}
 		}
 		a_actor.written = false;
 		a_actor.appliedLocal = {};
+		a_actor.writtenNodeLocal = {};
 	}
 
 	void Aligner::SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const LegIK::Spread* a_spread)
@@ -2020,6 +2032,12 @@ namespace OAA
 				if (!a.written || !a.npcNode) {
 					continue;
 				}
+				if (a.writeNode && a.writeNode != a.npcNode) {
+					// in NPC Root, not in the node NST holds: nothing for NST to withdraw
+					RemoveDirectOffset(a);
+					withdrawn = true;
+					continue;
+				}
 				uint32_t code = 0;
 				if (!NST::Withdraw(ids[i], stage, a.lastWritten, a.appliedLocal, &code)) {
 					return wait(std::format("it refused to withdraw our earlier offset {} of {:08X} (code {})", Fmt(a.appliedLocal), ids[i], code));
@@ -2150,6 +2168,8 @@ namespace OAA
 				a.written = false;
 				a.staged = false;
 				a.appliedLocal = {};
+				a.writtenNodeLocal = {};
+				a.writeNode.reset();
 				a.currentWorld = {};
 			}
 			a.root = root;
@@ -2162,6 +2182,14 @@ namespace OAA
 				}
 			}
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
+			{
+				// direct offsets go into NPC Root (see ActorState::writeNode); VR keeps the NPC node
+				RE::NiAVObject* want = (!REL::Module::IsVR() && npcRoot && npcRoot->parent) ? npcRoot : npc;
+				if (a.writeNode.get() != want) {
+					RemoveDirectOffset(a);
+					a.writeNode.reset(want);
+				}
+			}
 			// VR: the player's 3D root follows the headset (room-scale) while the body (VRIK) is
 			// drawn where the skeleton root is, so that is the player's base.
 			a.vrPlayer = a.isPlayer && REL::Module::IsVR();
@@ -2202,11 +2230,11 @@ namespace OAA
 				a.height = 1.0f;
 			}
 			a.measuredHeight = a.height;
-			// diagnostic (Nexus report: actors sink into outdoor terrain and stay there): the skeleton
-			// normally stays at the actor; log when NPC Root is far above/below the 3D root, and again
-			// whenever it moves on by more than 20
-			if (npcRoot && !a.vrPlayer) {
-				const float dz = npcRoot->world.translate.z - root->world.translate.z;
+			// diagnostic (Nexus report: actors sink into outdoor terrain and stay there): the "NPC" node
+			// normally stays at the actor (heels move it a few units); log when it is far above/below the
+			// 3D root, and again whenever it moves on by more than 20
+			if (!a.vrPlayer) {
+				const float dz = npc->world.translate.z - root->world.translate.z;
 				if (std::fabs(dz) > 30.0f * a.height && (!a.skelWarned || std::fabs(dz - a.skelWarnedDz) > 20.0f)) {
 					a.skelWarned = true;
 					a.skelWarnedDz = dz;
@@ -2238,7 +2266,9 @@ namespace OAA
 				}
 			}
 			// effect of what we wrote last frame (the bones we read were posed with it), in solve space
-			a.prevWorld = stage.VecToStage((a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale + vrOffset);
+			// (a direct offset in NPC Root is gone once the animation rewrote the node this frame)
+			const bool ownInPlace = a.staged || (a.written && a.writeNode && Near(a.writeNode->local.translate, a.lastWritten));
+			a.prevWorld = stage.VecToStage((ownInPlace ? (a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale : RE::NiPoint3{}) + vrOffset);
 			if (a.creature) {
 				// the creature is the reference of the scene: never moved, no heels, no IK
 				a.heelWorld = {};
@@ -2261,7 +2291,8 @@ namespace OAA
 			{
 				// on NST's stage the node also carries its tilt; its baseline is the node's own offset
 				const auto& t = npc->local.translate;
-				baseLocal = stage.ready ? stage.baseline[ai] : (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.appliedLocal : t;
+				baseLocal = stage.ready ? stage.baseline[ai] :
+				            (a.written && a.writeNode == a.npcNode && Near(t, a.lastWritten)) ? a.lastWritten - a.writtenNodeLocal : t;
 				if (baseLocal.SqrLength() < 0.0001f || baseLocal.Length() > 40.0f) {
 					baseLocal = {};  // nothing, or not a heel offset
 				}
@@ -3391,26 +3422,36 @@ namespace OAA
 					}
 				}
 			} else if (!nothing || a.written) {
-				auto& t = a.npcNode->local.translate;
-				const RE::NiPoint3 base = (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.appliedLocal : t;
+				const auto node = a.writeNode ? a.writeNode.get() : a.npcNode.get();
+				auto& t = node->local.translate;
+				const RE::NiPoint3 base = (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.writtenNodeLocal : t;
+				// writeLocal is in the NPC node's parent space; NPC Root sits below the NPC node
+				RE::NiPoint3 nodeLocal = writeLocal;
+				if (node != a.npcNode.get() && node->parent) {
+					const float ns = node->parent->world.scale > 0.0001f ? node->parent->world.scale : 1.0f;
+					nodeLocal = (node->parent->world.rotate.Transpose() * ((a.parent->world.rotate * writeLocal) * ps)) / ns;
+				}
 				if (nothing) {
 					t = base;
 					a.written = false;
 					a.appliedLocal = {};
-				} else if (!LegIK::Finite(base + writeLocal)) {
+					a.writtenNodeLocal = {};
+				} else if (!LegIK::Finite(base + nodeLocal)) {
 					if (LegIK::Finite(base)) {
 						t = base;
 					}
 					a.written = false;
 					a.appliedLocal = {};
+					a.writtenNodeLocal = {};
 					if (!a.nanLogged) {
 						a.nanLogged = true;
 						logger::warn("thread {} actor {:08X}: non-finite NPC node translation not written", a_state.threadID, a.formID);
 					}
 				} else {
-					t = base + writeLocal;
+					t = base + nodeLocal;
 					a.lastWritten = t;
 					a.appliedLocal = writeLocal;
+					a.writtenNodeLocal = nodeLocal;
 					a.written = true;
 				}
 				RE::NiUpdateData ud{};
