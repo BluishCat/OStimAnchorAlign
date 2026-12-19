@@ -824,7 +824,9 @@ namespace OAA
 		std::scoped_lock lock(_lock);
 		if (auto it = _threads.find(a_threadID); it != _threads.end()) {
 			for (auto& a : it->second.actors) {
-				_postStop.push_back({ a.handle, a.formID, a_threadID, 1.0f, 0 });
+				if (it->second.settings.verbose) {
+					_postStop.push_back({ a.handle, a.formID, a_threadID, 1.0f, 0 });
+				}
 				_pendingRestore.push_back(std::move(a));
 			}
 			_threads.erase(it);
@@ -1901,7 +1903,7 @@ namespace OAA
 		}
 		_pendingRestore.clear();
 
-		// diagnostic: where each actor's skeleton is 1 s and 5 s after its scene ended
+		// diagnostic (verbose log): where each actor's skeleton is 1 s and 5 s after its scene ended
 		for (auto it = _postStop.begin(); it != _postStop.end();) {
 			it->wait -= dt;
 			if (it->wait > 0.0f) {
