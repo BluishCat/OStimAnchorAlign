@@ -6,6 +6,8 @@
 #include "LegIK.h"
 #include "VRPlayerPlacement.h"
 
+#include <unordered_set>
+
 namespace OAA
 {
 	// What we copy out of the framework (OStim listener callbacks, SexLab mod events), so the
@@ -232,6 +234,11 @@ namespace OAA
 			bool groundedLatch = false;  // grounded at some point in this stage
 			bool ikFailLogged = false;
 			bool nanLogged = false;      // a non-finite offset/hand target was dropped (logged once)
+			// NPC node write (default): node value before our first write, and how many frames in a row
+			// another mod changed the node under our offset (a mod that re-bases on every foreign change
+			// would bake our offset into its own base each frame: the actor sinks further and further)
+			RE::NiPoint3 npcBefore{};
+			int foreignFrames = 0;
 			bool kneeling = false;       // knees on the floor with the hips up (kneeling / sitting on heels)
 			bool kneelingLatch = false;
 			bool lying = false;          // pelvis or chest on the floor
@@ -329,6 +336,7 @@ namespace OAA
 			bool sampleLogged = false;
 			bool vrPlacementLogged = false;
 			float verboseTimer = 0.0f;
+			float ppaProbeTimer = 0.0f;  // diagnostic: shaft-to-canal distance once per second
 			int lastOk = -1;  // -1 unknown, 0 skipped, 1 updating
 			std::string failReason;
 			std::string picked;  // candidate rules in use (SexLab tags), for the log
@@ -453,6 +461,7 @@ namespace OAA
 		static void ResolveRefs(SceneSnapshot& a_snapshot);
 		std::unordered_map<int32_t, ThreadState> _threads;
 		std::vector<ActorState> _pendingRestore;
+		std::unordered_set<RE::FormID> _rootFallback;  // actors switched to NPC Root writes this session (main thread)
 		// diagnostic: skeleton position of each actor shortly after its scene ended
 		struct PostStopCheck
 		{

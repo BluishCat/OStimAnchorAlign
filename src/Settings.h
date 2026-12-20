@@ -101,7 +101,7 @@ namespace OAA
 		bool vrLegIK = false;  // remains opt-in
 		int vrLegIKReapply = 1;  // legacy INI key: 1 = post-animation IK, 0 = off
 		bool LegIKOn() const { return legIK && (!REL::Module::IsVR() || (vrLegIK && vrLegIKReapply == 1 && VRPostAnimationHooked())); }
-		int writeNode = 0;   // [Debug] iWriteNode (diagnostic): 0 = NPC Root (0.13.8), 1 = NPC node (0.13.7 and older)
+		int writeNode = 0;   // [Debug] iWriteNode: 0 = auto (NPC node, NPC Root for an actor whose NPC node another mod keeps rewriting), 1 = always NPC node, 2 = always NPC Root
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none
 		uint32_t pauseModifier = 0x2A;  // must be held with pauseKey, 0 = none

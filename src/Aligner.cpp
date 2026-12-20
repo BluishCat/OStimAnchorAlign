@@ -14,6 +14,8 @@ namespace OAA
 	{
 		const RE::BSFixedString kNpcNode{ "NPC" };
 		const RE::BSFixedString kNpcRootNode{ "NPC Root [Root]" };
+		// frames in a row with the NPC node changed under our offset before we leave it to the other mod
+		constexpr int kForeignFramesToSwitch = 5;
 		// tiptoe: ankle -> ball of the foot never steeper than this (a flat standing foot is about
 		// -40 on XPMSE skeletons; -75 = high on the toes)
 		constexpr float kTipMinPitch = -80.0f * 0.0174533f;
@@ -2201,9 +2203,14 @@ namespace OAA
 			}
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
 			{
-				// direct offsets go into NPC Root (see ActorState::writeNode); VR keeps the NPC node
-				// [Debug] iWriteNode = 1: the NPC node as in 0.13.7 (diagnostic A/B)
-				RE::NiAVObject* want = (cfg.writeNode == 0 && !REL::Module::IsVR() && npcRoot && npcRoot->parent) ? npcRoot : npc;
+				// direct offsets go into the NPC node, which keeps them between frames, so other mods that
+				// read the skeleton after the animation (PPA, x-ray views) see the corrected pose. NPC Root
+				// (rewritten by the animation every frame, so only bones read after our write see the
+				// offset) for actors whose NPC node another mod keeps rewriting, or by [Debug] iWriteNode.
+				// VR always uses the NPC node (its post-animation leg IK runs after the animation).
+				const bool rootOK = !REL::Module::IsVR() && npcRoot && npcRoot->parent;
+				const bool useRoot = rootOK && (cfg.writeNode == 2 || (cfg.writeNode == 0 && _rootFallback.contains(a.formID)));
+				RE::NiAVObject* want = useRoot ? npcRoot : npc;
 				if (a.writeNode.get() != want) {
 					RemoveDirectOffset(a);
 					a.writeNode.reset(want);
@@ -3443,6 +3450,34 @@ namespace OAA
 			} else if (!nothing || a.written) {
 				const auto node = a.writeNode ? a.writeNode.get() : a.npcNode.get();
 				auto& t = node->local.translate;
+				if (node == a.npcNode.get() && !a.vrPlayer) {
+					if (!a.written) {
+						a.npcBefore = t;
+						a.foreignFrames = 0;
+					} else if (!Near(t, a.lastWritten)) {
+						++a.foreignFrames;
+					} else {
+						a.foreignFrames = 0;
+					}
+					const bool rootOK = !REL::Module::IsVR() && a.root && a.root->GetObjectByName(kNpcRootNode);
+					if (cfg.writeNode == 0 && rootOK && a.foreignFrames >= kForeignFramesToSwitch) {
+						// another mod rewrites the node every frame: put back the value it had before our
+						// first write (drops whatever was baked in meanwhile) and use NPC Root from now on
+						logger::warn("thread {} actor {:08X}: another mod rewrites the NPC node every frame (now {}, we wrote {}); NPC node put back to {} and "
+						             "the offset goes into NPC Root for this actor from now on (mods reading the skeleton right after the animation, e.g. PPA, "
+						             "may see it without the offset)",
+							a_state.threadID, a.formID, Fmt(t), Fmt(a.lastWritten), Fmt(a.npcBefore));
+						t = a.npcBefore;
+						a.written = false;
+						a.appliedLocal = {};
+						a.writtenNodeLocal = {};
+						a.foreignFrames = 0;
+						_rootFallback.insert(a.formID);
+						RE::NiUpdateData ud{};
+						a.npcNode->Update(ud);
+						continue;  // next frame picks NPC Root
+					}
+				}
 				const RE::NiPoint3 base = (a.written && Near(t, a.lastWritten)) ? a.lastWritten - a.writtenNodeLocal : t;
 				// writeLocal is in the NPC node's parent space; NPC Root sits below the NPC node
 				RE::NiPoint3 nodeLocal = writeLocal;
@@ -3778,6 +3813,59 @@ namespace OAA
 					}
 				}
 				logger::info("thread {} node '{}' creature scene bones:{}", a_state.threadID, a_state.nodeID, rs.empty() ? " (no rules)"s : rs);
+			}
+		}
+
+		// diagnostic: does the (PPA-bent) shaft run through the partner's canal in the pose we leave
+		// for rendering? distance from VaginaDeep1 to the Genitals01..06 polyline, plus PPA's own view
+		if (PPA::Loaded()) {
+			a_state.ppaProbeTimer += a_delta;
+			if (a_state.ppaProbeTimer >= 1.0f) {
+				a_state.ppaProbeTimer = 0.0f;
+				static const RE::BSFixedString kGen[] = { "NPC Genitals01 [Gen01]", "NPC Genitals02 [Gen02]", "NPC Genitals03 [Gen03]", "NPC Genitals04 [Gen04]",
+					"NPC Genitals05 [Gen05]", "NPC Genitals06 [Gen06]" };
+				static const RE::BSFixedString kCanal{ "VaginaDeep1" };
+				std::string s;
+				for (size_t i = 0; i < n; ++i) {
+					const auto& P = a_state.actors[i];
+					if (!P.root) {
+						continue;
+					}
+					std::vector<RE::NiPoint3> shaft;
+					for (const auto& nm : kGen) {
+						if (const auto b = P.root->GetObjectByName(nm)) {
+							shaft.push_back(b->world.translate);
+						}
+					}
+					if (shaft.size() < 2) {
+						continue;
+					}
+					for (size_t j = 0; j < n; ++j) {
+						const auto& R2 = a_state.actors[j];
+						const auto canal = (j != i && R2.root) ? R2.root->GetObjectByName(kCanal) : nullptr;
+						if (!canal) {
+							continue;
+						}
+						const auto c = canal->world.translate;
+						float best = 1e9f;
+						for (size_t k = 0; k + 1 < shaft.size(); ++k) {
+							const auto ab = shaft[k + 1] - shaft[k];
+							const float len2 = ab.SqrLength();
+							const float t = len2 > 1e-6f ? std::clamp((c - shaft[k]).Dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+							best = std::min(best, (shaft[k] + ab * t - c).Length());
+						}
+						std::string site = "-";
+						float depth = 0.0f;
+						const bool ppa = PPA::ContactOf(P.handle, &site, &depth);
+						s += std::format(" [{}->{}] shaft-to-canal={:.1f} tip-to-canal={:.1f} PPA={}{}", i, j, best, (shaft.back() - c).Length(), site,
+							ppa ? std::format(" depth={:.1f}", depth) : ""s);
+					}
+				}
+				if (!s.empty()) {
+					const auto* w = a_state.actors.empty() ? nullptr : a_state.actors[0].writeNode.get();
+					logger::info("thread {} node '{}' contact (writeNode={}):{}", a_state.threadID, a_state.nodeID,
+						w ? w->name.c_str() : "-", s);
+				}
 			}
 		}
 

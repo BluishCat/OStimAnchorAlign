@@ -50,6 +50,7 @@ namespace OAA
 		bool g_cached = false;
 		std::filesystem::file_time_type g_cachedTime{};
 		Settings g_cache;
+		std::chrono::steady_clock::time_point g_cachedAt{};
 	}
 
 	Settings Settings::Load()
@@ -59,12 +60,16 @@ namespace OAA
 		std::error_code ec;
 		const auto time = std::filesystem::last_write_time(std::filesystem::path(kIniPath), ec);
 		std::scoped_lock lock(g_cacheLock);
-		if (!ec && g_cached && time == g_cachedTime) {
+		// MO2's VFS can keep showing the old time after an edit made outside the game, so the cache
+		// also expires after 2 s
+		const auto now = std::chrono::steady_clock::now();
+		if (!ec && g_cached && time == g_cachedTime && now - g_cachedAt < std::chrono::seconds(2)) {
 			return g_cache;
 		}
 		g_cache = ReadIni();
 		g_cached = !ec;
 		g_cachedTime = time;
+		g_cachedAt = now;
 		return g_cache;
 	}
 
@@ -177,7 +182,7 @@ namespace OAA
 		s.nst = ReadInt(L"NST", L"bEnabled", 1) != 0;
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
-		s.writeNode = std::clamp(ReadInt(L"Debug", L"iWriteNode", 0), 0, 1);
+		s.writeNode = std::clamp(ReadInt(L"Debug", L"iWriteNode", 0), 0, 2);
 		s.vrMovePlayer = ReadInt(L"VR", L"bMovePlayer", 0) != 0;
 		s.vrLegIK = ReadInt(L"VR", L"bLegIK", 0) != 0;
 		s.vrLegIKReapply = std::clamp(ReadInt(L"VR", L"iLegIKReapply", 1), 0, 1);

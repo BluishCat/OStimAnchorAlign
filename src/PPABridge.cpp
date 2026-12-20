@@ -19,6 +19,7 @@ namespace OAA::PPA
 		{
 			uint32_t receiver = 0;  // native handle
 			API::PenetrationSite site = API::PenetrationSite::None;
+			float depth = 0.0f;
 			std::chrono::steady_clock::time_point when{};
 		};
 		std::unordered_map<uint32_t, Contact> g_contacts;
@@ -91,7 +92,7 @@ namespace OAA::PPA
 					continue;
 				}
 				if (p.site != API::PenetrationSite::None) {
-					g_contacts[performer] = { receiver, p.site, now };
+					g_contacts[performer] = { receiver, p.site, p.penetrationDepth, now };
 				} else if (auto it = g_contacts.find(performer); it != g_contacts.end() && it->second.receiver == receiver) {
 					g_contacts.erase(it);
 				}
@@ -205,5 +206,17 @@ namespace OAA::PPA
 			return it->second.receiver == receiver ? HoleName(it->second.site) : "none"sv;
 		}
 		return {};
+	}
+
+	bool ContactOf(RE::ActorHandle a_performer, std::string* a_site, float* a_depth)
+	{
+		const uint32_t performer = a_performer.native_handle();
+		if (auto it = g_contacts.find(performer); it != g_contacts.end() && std::chrono::steady_clock::now() - it->second.when < kFresh) {
+			const auto n = HoleName(it->second.site);
+			*a_site = n.empty() ? std::to_string(static_cast<int>(it->second.site)) : std::string(n);
+			*a_depth = it->second.depth;
+			return true;
+		}
+		return false;
 	}
 }

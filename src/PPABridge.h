@@ -20,4 +20,7 @@ namespace OAA::PPA
 	// "vagina", "anus", "mouth" or "both" (vagina or anus). Empty = PPA says nothing usable
 	// (not tracking, automatic and no contact yet, hands, disabled). Main thread only.
 	std::string_view HoleOf(RE::ActorHandle a_performer, RE::ActorHandle a_receiver, bool* a_tagged = nullptr);
+
+	// diagnostic: the site and depth PPA last reported for a_performer's penis (false = no fresh contact)
+	bool ContactOf(RE::ActorHandle a_performer, std::string* a_site, float* a_depth);
 }
