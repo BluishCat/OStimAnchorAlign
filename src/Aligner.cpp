@@ -3861,6 +3861,26 @@ namespace OAA
 							ppa ? std::format(" depth={:.1f}", depth) : ""s);
 					}
 				}
+				// her canal bones in her pelvis' local space: physics (CBPC/softbody) pushing them away
+				// from the rest pose shows as a jump that stays
+				static const RE::BSFixedString kPelvis{ "NPC Pelvis [Pelv]" };
+				static const std::pair<RE::BSFixedString, const char*> kCanalBones[] = { { "VaginaB1", "B1" }, { "VaginaDeep1", "Deep1" }, { "VaginaDeep2", "Deep2" },
+					{ "VaginaDF03", "DF03" }, { "VaginaDB03", "DB03" } };
+				for (size_t j = 0; j < n; ++j) {
+					const auto& R2 = a_state.actors[j];
+					const auto pel = R2.root ? R2.root->GetObjectByName(kPelvis) : nullptr;
+					if (!pel || !R2.root->GetObjectByName(kCanal)) {
+						continue;
+					}
+					const float ws = pel->world.scale > 0.0001f ? pel->world.scale : 1.0f;
+					s += std::format(" canal[{}] (pelvis-local):", j);
+					for (const auto& [nm, label] : kCanalBones) {
+						if (const auto b = R2.root->GetObjectByName(nm)) {
+							const auto l = (pel->world.rotate.Transpose() * (b->world.translate - pel->world.translate)) / ws;
+							s += std::format(" {}={}", label, Fmt(l));
+						}
+					}
+				}
 				if (!s.empty()) {
 					const auto* w = a_state.actors.empty() ? nullptr : a_state.actors[0].writeNode.get();
 					logger::info("thread {} node '{}' contact (writeNode={}):{}", a_state.threadID, a_state.nodeID,
