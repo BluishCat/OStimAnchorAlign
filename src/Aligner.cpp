@@ -3818,7 +3818,7 @@ namespace OAA
 
 		// diagnostic: does the (PPA-bent) shaft run through the partner's canal in the pose we leave
 		// for rendering? distance from VaginaDeep1 to the Genitals01..06 polyline, plus PPA's own view
-		if (PPA::Loaded()) {
+		if (cfg.verbose && PPA::Loaded()) {
 			a_state.ppaProbeTimer += a_delta;
 			if (a_state.ppaProbeTimer >= 1.0f) {
 				a_state.ppaProbeTimer = 0.0f;

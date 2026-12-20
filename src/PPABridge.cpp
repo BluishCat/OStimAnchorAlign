@@ -2,6 +2,7 @@
 
 #include "AccuratePenetrationAPI.h"
 #include "Aligner.h"
+#include "Settings.h"
 
 namespace OAA::PPA
 {
@@ -60,7 +61,7 @@ namespace OAA::PPA
 			if (g_probe.since == std::chrono::steady_clock::time_point{}) {
 				g_probe.since = now;
 			} else if (now - g_probe.since >= 5s) {
-				if (g_probe.inPlace + g_probe.wiped > 0) {
+				if (g_probe.inPlace + g_probe.wiped > 0 && Settings::Load().verbose) {
 					logger::info("PPA update timing: our offset in place {} / wiped {} (actor checks in the last 5 s)", g_probe.inPlace, g_probe.wiped);
 				}
 				g_probe = {};
