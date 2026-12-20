@@ -177,6 +177,7 @@ namespace OAA
 		s.nst = ReadInt(L"NST", L"bEnabled", 1) != 0;
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
+		s.writeNode = std::clamp(ReadInt(L"Debug", L"iWriteNode", 0), 0, 1);
 		s.vrMovePlayer = ReadInt(L"VR", L"bMovePlayer", 0) != 0;
 		s.vrLegIK = ReadInt(L"VR", L"bLegIK", 0) != 0;
 		s.vrLegIKReapply = std::clamp(ReadInt(L"VR", L"iLegIKReapply", 1), 0, 1);

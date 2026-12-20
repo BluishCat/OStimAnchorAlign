@@ -1,6 +1,7 @@
 #include "PPABridge.h"
 
 #include "AccuratePenetrationAPI.h"
+#include "Aligner.h"
 
 namespace OAA::PPA
 {
@@ -33,12 +34,51 @@ namespace OAA::PPA
 			return p >= base && p < base + nt->OptionalHeader.SizeOfImage;
 		}
 
+		// diagnostic: does PPA see our offset when it updates? (NPC Root is rewritten by the animation
+		// every frame, so an update between the animation and our per-frame write sees it wiped)
+		struct Probe
+		{
+			uint32_t inPlace = 0;
+			uint32_t wiped = 0;
+			std::chrono::steady_clock::time_point since{};
+		} g_probe;
+
+		void ProbeActor(const RE::ActorHandle& a_handle)
+		{
+			const auto actor = a_handle.get();
+			if (!actor) {
+				return;
+			}
+			const int st = Aligner::Get().OwnOffsetState(actor->GetFormID());
+			if (st == 1) {
+				++g_probe.inPlace;
+			} else if (st == 0) {
+				++g_probe.wiped;
+			}
+			const auto now = std::chrono::steady_clock::now();
+			if (g_probe.since == std::chrono::steady_clock::time_point{}) {
+				g_probe.since = now;
+			} else if (now - g_probe.since >= 5s) {
+				if (g_probe.inPlace + g_probe.wiped > 0) {
+					logger::info("PPA update timing: our offset in place {} / wiped {} (actor checks in the last 5 s)", g_probe.inPlace, g_probe.wiped);
+				}
+				g_probe = {};
+				g_probe.since = now;
+			}
+		}
+
 		void __cdecl OnUpdate(const API::AnimationUpdateEvent* a_event, void*)
 		{
 			if (!a_event || a_event->apiVersion != API::kVersion || a_event->size < sizeof(API::AnimationUpdateEvent)) {
 				return;
 			}
 			const uint32_t receiver = a_event->receiver.native_handle();
+			if (!a_event->ending) {
+				ProbeActor(a_event->receiver);
+				for (uint32_t i = 0; a_event->actors && i < a_event->actorCount; ++i) {
+					ProbeActor(a_event->actors[i].actor);
+				}
+			}
 			if (a_event->ending) {
 				std::erase_if(g_contacts, [&](const auto& kv) { return kv.second.receiver == receiver; });
 				return;

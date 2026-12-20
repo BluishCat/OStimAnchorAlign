@@ -1337,6 +1337,22 @@ namespace OAA
 		}
 	}
 
+	int Aligner::OwnOffsetState(RE::FormID a_actor) const
+	{
+		for (const auto& [id, st] : _threads) {
+			for (const auto& a : st.actors) {
+				if (a.formID != a_actor) {
+					continue;
+				}
+				if (!a.written || !a.writeNode || a.writtenNodeLocal.SqrLength() < 0.01f) {
+					return -1;
+				}
+				return Near(a.writeNode->local.translate, a.lastWritten) ? 1 : 0;
+			}
+		}
+		return -1;
+	}
+
 	void Aligner::OnActorAnimated(RE::Actor* a_actor)
 	{
 		_animCalls.fetch_add(1, std::memory_order_relaxed);
@@ -2186,7 +2202,8 @@ namespace OAA
 			const auto npcRoot = root->GetObjectByName(kNpcRootNode);
 			{
 				// direct offsets go into NPC Root (see ActorState::writeNode); VR keeps the NPC node
-				RE::NiAVObject* want = (!REL::Module::IsVR() && npcRoot && npcRoot->parent) ? npcRoot : npc;
+				// [Debug] iWriteNode = 1: the NPC node as in 0.13.7 (diagnostic A/B)
+				RE::NiAVObject* want = (cfg.writeNode == 0 && !REL::Module::IsVR() && npcRoot && npcRoot->parent) ? npcRoot : npc;
 				if (a.writeNode.get() != want) {
 					RemoveDirectOffset(a);
 					a.writeNode.reset(want);

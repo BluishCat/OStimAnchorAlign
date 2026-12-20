@@ -87,6 +87,9 @@ namespace OAA
 		// after an actor's animation update: bend the legs of actors we lowered
 		void OnActorAnimated(RE::Actor* a_actor);
 		void OnPostAnimation(RE::Actor* a_actor);
+		// diagnostic (main thread): is our direct offset in this actor's skeleton right now?
+		// -1 = we have none written, 1 = in place, 0 = wiped (the animation rewrote NPC Root since our write)
+		int OwnOffsetState(RE::FormID a_actor) const;
 		bool HasIKRequests() const { return _ikCount.load(std::memory_order_relaxed) != 0; }
 
 		// hotkey pause: while paused every correction fades out and the skeleton is left untouched
