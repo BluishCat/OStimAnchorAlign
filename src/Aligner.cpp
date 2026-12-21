@@ -7,12 +7,12 @@
 #include "Overrides.h"
 #include "PPABridge.h"
 #include "SceneScales.h"
+#include "Skeleton.h"
 
 namespace OAA
 {
 	namespace
 	{
-		const RE::BSFixedString kNpcNode{ "NPC" };
 		const RE::BSFixedString kNpcRootNode{ "NPC Root [Root]" };
 		// frames in a row with the NPC node changed under our offset before we leave it to the other mod
 		constexpr int kForeignFramesToSwitch = 5;
@@ -1333,7 +1333,7 @@ namespace OAA
 			_ik.erase(a_id);
 			_ikCount = _ik.size();
 		}
-		if (auto* npc = refresh ? refresh->GetObjectByName(kNpcNode) : nullptr) {
+		if (auto* npc = FindNpcNode(refresh.get())) {
 			RE::NiUpdateData ud{};
 			npc->Update(ud);
 		}
@@ -1407,7 +1407,7 @@ namespace OAA
 		ReleaseLegs(e);
 		for (size_t i = 0; i < e.bones.size(); ++i)
 			if (e.bones[i]) e.original[i] = e.bones[i]->local.rotate;
-		if (auto* npc = root->GetObjectByName(kNpcNode)) {
+		if (auto* npc = FindNpcNode(root)) {
 			RE::NiUpdateData ud{};
 			npc->Update(ud);
 		}
@@ -2169,9 +2169,9 @@ namespace OAA
 				a_state.failReason = std::format("actor {} has no 3D", ai);
 				return false;
 			}
-			const auto npc = root->GetObjectByName(kNpcNode);
+			const auto npc = FindNpcNode(root);
 			if (!npc || !npc->parent) {
-				a_state.failReason = std::format("actor {} has no 'NPC' node (root '{}')", ai, root->name.c_str());
+				a_state.failReason = std::format("actor {} has no 'NPC' node and no parent node above 'NPC Root [Root]' (root '{}')", ai, root->name.c_str());
 				return false;
 			}
 			const bool fresh = npc != a.npcNode.get();

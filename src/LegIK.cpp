@@ -1,4 +1,5 @@
 #include "LegIK.h"
+#include "Skeleton.h"
 
 namespace OAA::LegIK
 {
@@ -31,7 +32,6 @@ namespace OAA::LegIK
 
 	namespace
 	{
-		const RE::BSFixedString kNpc{ "NPC" };
 
 		struct LegNames
 		{
@@ -274,7 +274,7 @@ namespace OAA::LegIK
 		if (!a_root) {
 			return result;
 		}
-		const auto npc = a_root->GetObjectByName(kNpc);
+		const auto npc = FindNpcNode(a_root);
 		if (!npc || !npc->parent) {
 			return result;
 		}
