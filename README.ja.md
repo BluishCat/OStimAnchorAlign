@@ -96,6 +96,46 @@
   その手動調整をリセットするか、`fStrength` を下げてください。
 - 身長はスケルトン全体の大きさから求めています。Mu Skeleton Editor などで、全体の大きさはそのままで足だけ長くするような比率の変更は、身長差として扱われないため、ずれが残ることがあります。
 
+## ビルド方法
+
+必要なもの：
+
+- Visual Studio 2022（MSVC 14.44でビルド）と「C++によるデスクトップ開発」。C++ CMakeツール（CMakeとNinja）を含む
+- Git
+- CommonLibSSE-NG：[alandtseさんのフォーク](https://github.com/alandtse/CommonLibVR)、`ng` ブランチ、12.2.0（コミット `67b201b6f`）。別のフォークや古い版ではコンパイルできない可能性があります
+- [vcpkg](https://github.com/microsoft/vcpkg)：完全なクローン（`--depth 1` は不可）。ライブラリの版は `vcpkg.json` で固定しています
+
+「x64 Native Tools Command Prompt for VS 2022」を開いて実行します（別エディションの場合は `Community` を変更）：
+
+```bat
+mkdir C:\skse
+cd /d C:\skse
+
+git clone https://github.com/microsoft/vcpkg.git
+call vcpkg\bootstrap-vcpkg.bat
+
+git clone -b ng https://github.com/alandtse/CommonLibVR.git
+git -C CommonLibVR checkout 67b201b6fe45241ac5c1e4630ecf847523775b66
+git -C CommonLibVR submodule update --init --recursive
+
+git clone https://github.com/BluishCat/OStimAnchorAlign.git
+
+set VCPKG_ROOT=C:\skse\vcpkg
+set COMMONLIB_SSE_FOLDER=C:\skse\CommonLibVR
+set VCPKG_VISUAL_STUDIO_PATH=C:\Program Files\Microsoft Visual Studio\2022\Community
+set PATH=%VCPKG_VISUAL_STUDIO_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VCPKG_VISUAL_STUDIO_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%
+
+cd OStimAnchorAlign
+cmake --preset release
+cmake --build build/release
+```
+
+`build\release\OStimAnchorAlign.dll` ができます。試すときは、導入済みMODのDLL（と `.pdb`）を差し替えてください。
+
+- `set` の行はそのウィンドウでだけ有効です。VSのプロンプトが独自の `VCPKG_ROOT` を設定するため、開いた後に実行してください。
+- より新しいVisual Studioもあると、vcpkgがそちらを選んでfmtで失敗することがあります。`VCPKG_VISUAL_STUDIO_PATH` で防げます。
+- 失敗した後は、`build` フォルダを消してからcmakeを再実行してください。
+
 ## 更新履歴
 
 - **0.13.10**：修正：クリーチャーのスケルトンに`NPC`ノードが無いと（バニラ、More Nasty Critters、OCreaturesのファルメル・オオカミ・犬のスケルトン。`NPC Root [Root]`の親が`_`や`Canine_`）、「actor 0 has no 'NPC' node」でシーンが補正されませんでした。その場合は`NPC Root [Root]`の親ノードを使うようにしました。Unitek1さんの報告。

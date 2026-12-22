@@ -147,6 +147,46 @@ The log is `Documents/My Games/Skyrim Special Edition/SKSE/OStimAnchorAlign.log`
 - Height is taken from the skeleton's overall scale. Proportion changes (e.g. longer legs at the same
   overall scale via Mu Skeleton Editor) aren't counted as a height difference, so some offset may remain.
 
+## Building
+
+You need:
+
+- Visual Studio 2022 (built with MSVC 14.44) with *Desktop development with C++*, including the C++ CMake tools (CMake and Ninja)
+- Git
+- CommonLibSSE-NG: [alandtse's fork](https://github.com/alandtse/CommonLibVR), branch `ng`, version 12.2.0 (commit `67b201b6f`); other forks or older versions may not compile
+- [vcpkg](https://github.com/microsoft/vcpkg): a full clone (not `--depth 1`); the library versions are pinned in `vcpkg.json`
+
+Open *x64 Native Tools Command Prompt for VS 2022* and run (change `Community` if you have another edition):
+
+```bat
+mkdir C:\skse
+cd /d C:\skse
+
+git clone https://github.com/microsoft/vcpkg.git
+call vcpkg\bootstrap-vcpkg.bat
+
+git clone -b ng https://github.com/alandtse/CommonLibVR.git
+git -C CommonLibVR checkout 67b201b6fe45241ac5c1e4630ecf847523775b66
+git -C CommonLibVR submodule update --init --recursive
+
+git clone https://github.com/BluishCat/OStimAnchorAlign.git
+
+set VCPKG_ROOT=C:\skse\vcpkg
+set COMMONLIB_SSE_FOLDER=C:\skse\CommonLibVR
+set VCPKG_VISUAL_STUDIO_PATH=C:\Program Files\Microsoft Visual Studio\2022\Community
+set PATH=%VCPKG_VISUAL_STUDIO_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VCPKG_VISUAL_STUDIO_PATH%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%
+
+cd OStimAnchorAlign
+cmake --preset release
+cmake --build build/release
+```
+
+The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL (and the `.pdb`) in the installed mod.
+
+- The `set` lines only last for that window. Run them after opening the VS prompt, because it sets its own `VCPKG_ROOT`.
+- With a newer Visual Studio installed too, vcpkg may pick it and fail on fmt; `VCPKG_VISUAL_STUDIO_PATH` prevents that.
+- After a failed attempt, delete the `build` folder before running cmake again.
+
 ## Changelog
 
 - **0.13.10**: fix: creature scenes were skipped with "actor 0 has no 'NPC' node" when the creature's skeleton has no `NPC` node (vanilla, More Nasty Critters and OCreatures falmer/wolf/dog skeletons; there `NPC Root [Root]` hangs under `_` or `Canine_`). Anchor Align now uses the parent of `NPC Root [Root]` in that case. Reported by Unitek1.
