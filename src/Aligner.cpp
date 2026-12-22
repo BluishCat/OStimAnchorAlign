@@ -632,6 +632,7 @@ namespace OAA
 		state.vrPlacementLogged = false;
 		state.remeasured = 0;
 		state.resampled = 0;
+		state.apart = false;
 		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
@@ -2769,6 +2770,7 @@ namespace OAA
 		};
 		std::vector<Cand> cands;
 		std::vector<std::pair<int32_t, size_t>> relInfo;  // group, constraint index
+		float nearest = std::numeric_limits<float>::max();  // smallest horizontal distance of any rule's two parts at reference height
 		// error = actual position - where the bone would be at reference height without heels
 		auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
 			const bool scaled = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff;
@@ -2795,17 +2797,17 @@ namespace OAA
 			}
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth" });
 			relInfo.emplace_back(c.group, ci);
+			auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
+				const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
+				const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
+				return (rel - s.heelWorld) / h;
+			};
+			const auto gap = (refPos(A, boneA) + A.base) - (refPos(B, boneB) + B.base);
+			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
-				auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
-					const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
-					const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
-					return (rel - s.heelWorld) / h;
-				};
 				// PPA has this penis in another hole: listed so it's dropped, but never near enough
 				const bool vetoed = cfg.ppaFollow && !PPAAllows(c, A, B);
-				const auto ra = refPos(A, boneA) + A.base;
-				const auto rb = refPos(B, boneB) + B.base;
-				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : (ra - rb).Length() });
+				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : gap.Length() });
 			}
 		}
 		if (!cands.empty()) {
@@ -2941,6 +2943,34 @@ namespace OAA
 				}
 				a_state.carryLogged = carryNow;
 			}
+		}
+
+		// [General] fApartDistance: the framework can announce a stage while its animation isn't playing
+		// (OStim: play request dropped right after a menu hub, the actors keep standing apart until the
+		// next request). Measured then, the idle pose's offset stayed for the whole stage. While every
+		// rule's parts are far apart there is nothing to align: no rules, and the stage is measured once
+		// they have come together. Horizontal only: chest-penis (handjob) is far apart vertically.
+		// A stage that has been measured is left alone. Creature anchors can be far off: skipped.
+		if (!_gamePaused && (cfg.mode == Mode::kRealtime || a_state.timer < cfg.settleSeconds + cfg.sampleSeconds)) {
+			constexpr float kApartRelease = 0.85f;  // hysteresis: together again below this share of the distance
+			constexpr float kLateSettle = 0.6f;     // extra settle time while the bodies are still moving in
+			const bool known = cfg.apartDistance > 0.0f && !anyCreature && nearest < std::numeric_limits<float>::max();
+			const bool apart = known && nearest > cfg.apartDistance * (a_state.apart ? kApartRelease : 1.0f);
+			if (apart != a_state.apart) {
+				logger::info("thread {} node '{}': {} (nearest contact {:.1f} apart, limit {:.1f})", a_state.threadID, a_state.nodeID,
+					apart ? "actors are apart, animation not playing yet: no correction until they come together" : "actors came together, measuring the stage now",
+					nearest, cfg.apartDistance);
+				a_state.apart = apart;
+				a_state.RestartSampling();
+				a_state.timer = -kLateSettle;
+				for (auto& a : a_state.actors) {
+					a.groundedLatch = a.kneelingLatch = a.lyingLatch = false;
+					a.latchWrongFor = 0.0f;
+				}
+			}
+		}
+		if (a_state.apart) {
+			rels.clear();
 		}
 
 		// [Furniture] bLiftPartners: a body lifted out of the bed takes the partners it touches along
@@ -3303,7 +3333,7 @@ namespace OAA
 		// the stage clock stops while the game is paused (menus): the animation doesn't advance
 		// then, so samples would measure the previous animation's pose (e.g. a scene picked from a
 		// pausing menu: standing actors measured in the old missionary pose as lying/kneeling)
-		if (!_gamePaused) {
+		if (!_gamePaused && !a_state.apart) {
 			a_state.timer += a_delta;
 		}
 		++a_state.probeFrame;
@@ -3361,14 +3391,14 @@ namespace OAA
 
 			RE::NiPoint3 target{};
 			if (on) {
-				if (cfg.mode == Mode::kRealtime) {
-					target = solved[i];
+				if (cfg.mode == Mode::kRealtime || a_state.apart) {
+					target = solved[i];  // (apart: no rules, only a lift out of the furniture)
 				} else if (a_state.samples > 0) {
 					target = a.sampleSum / static_cast<float>(a_state.samples);
 				} else {
 					target = a.currentWorld;  // keep the previous stage's offset until we have samples
 				}
-				if (cfg.mode == Mode::kRealtime || a_state.samples > 0) {
+				if (cfg.mode == Mode::kRealtime || a_state.apart || a_state.samples > 0) {
 					target.x *= cfg.horizontalScale * cfg.strength;
 					target.y *= cfg.horizontalScale * cfg.strength;
 					target.z *= cfg.verticalScale * cfg.strength;

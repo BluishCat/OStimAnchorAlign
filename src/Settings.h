@@ -33,6 +33,7 @@ namespace OAA
 		float verticalScale = 1.0f;
 		float maxOffset = 40.0f;
 		float minHeightDiff = 0.01f;
+		float apartDistance = 40.0f;  // parts that should touch are further apart than this (horizontally): the animation isn't playing yet, no correction; 0 = off
 		float groundedHeight = 20.0f;
 		float groundedZMobility = 0.0f;
 		bool legIK = true;

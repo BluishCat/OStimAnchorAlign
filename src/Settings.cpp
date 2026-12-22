@@ -87,6 +87,7 @@ namespace OAA
 		s.verticalScale = std::clamp(ReadFloat(L"General", L"fVerticalScale", s.verticalScale), 0.0f, 2.0f);
 		s.maxOffset = std::clamp(ReadFloat(L"General", L"fMaxOffset", s.maxOffset), 0.0f, 500.0f);
 		s.minHeightDiff = std::clamp(ReadFloat(L"General", L"fMinHeightDiff", s.minHeightDiff), 0.0f, 1.0f);
+		s.apartDistance = std::clamp(ReadFloat(L"General", L"fApartDistance", s.apartDistance), 0.0f, 1000.0f);
 		s.groundedHeight = std::clamp(ReadFloat(L"General", L"fGroundedHeight", s.groundedHeight), 0.0f, 200.0f);
 		s.groundedZMobility = std::clamp(ReadFloat(L"General", L"fGroundedZMobility", s.groundedZMobility), 0.0f, 1.0f);
 		s.legIK = ReadInt(L"LegIK", L"bEnabled", 1) != 0;
@@ -232,6 +233,7 @@ namespace OAA
 		WriteFloat(L"General", L"fVerticalScale", verticalScale);
 		WriteFloat(L"General", L"fMaxOffset", maxOffset);
 		WriteFloat(L"General", L"fMinHeightDiff", minHeightDiff);
+		WriteFloat(L"General", L"fApartDistance", apartDistance);
 		WriteFloat(L"General", L"fGroundedHeight", groundedHeight);
 		WriteFloat(L"General", L"fGroundedZMobility", groundedZMobility);
 		WriteFloat(L"General", L"fLyingHeight", lyingHeight);

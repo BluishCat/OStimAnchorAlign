@@ -351,6 +351,7 @@ namespace OAA
 			RE::ObjectRefHandle furniture;
 			uint32_t probeFrame = 0;
 			int remeasured = 0;
+			bool apart = false;  // the stage's contacts are all far apart (idle pose, animation not playing yet): no correction, not measured
 			int resampled = 0;   // stage samples restarted because a class / lift changed while sampling  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;
