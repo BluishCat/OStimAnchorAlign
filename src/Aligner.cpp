@@ -576,6 +576,7 @@ namespace OAA
 
 		state.constraints.clear();
 		state.picked.clear();
+		state.pickNotes.clear();
 		state.pickedLast.clear();
 		state.carryLogged = -1;
 		const auto count = static_cast<int32_t>(state.actors.size());
@@ -1852,7 +1853,11 @@ namespace OAA
 	// checked, against the hole PPA has (or aims) that penis in with that partner. A rule for
 	// another hole would pull the bodies toward it, PPA would switch holes in turn, and the
 	// two keep pushing each other (penis between the holes, both holes' sounds).
-	bool Aligner::PPAAllows(const Constraint& a_c, const ActorState& a_A, const ActorState& a_B)
+	// A target set in PPA (tags, menu) always decides. A contact PPA merely detected only chooses
+	// between our candidates: before the correction a tall actor's penis sits too high and PPA finds
+	// the anus in a vaginal-only stage; dropping the only rule then kept it there (no correction, so
+	// PPA never got to the right hole).
+	bool Aligner::PPAAllows(const ThreadState& a_state, const Constraint& a_c, std::string& a_note)
 	{
 		const bool penisA = a_c.anchorA == "penis";
 		const bool penisB = a_c.anchorB == "penis";
@@ -1863,16 +1868,37 @@ namespace OAA
 		if (hole != "vagina" && hole != "anus" && hole != "mouth") {
 			return true;
 		}
-		const auto& performer = penisA ? a_A : a_B;
-		const auto& receiver = penisA ? a_B : a_A;
-		const auto ppa = PPA::HoleOf(performer.handle, receiver.handle);
+		const int32_t performer = penisA ? a_c.a : a_c.b;
+		const int32_t receiver = penisA ? a_c.b : a_c.a;
+		bool tagged = false;
+		const auto ppa = PPA::HoleOf(a_state.actors[performer].handle, a_state.actors[receiver].handle, &tagged);
 		if (ppa.empty()) {
 			return true;  // PPA says nothing yet: our own guess
 		}
-		if (ppa == "both"sv) {
-			return hole != "mouth";
+		if (ppa == "both"sv ? hole != "mouth" : ppa == hole) {
+			return true;
 		}
-		return ppa == hole;
+		// is there another candidate for this penis that PPA's contact speaks for?
+		// ("none" = contact with someone else or a hand: any other candidate of this penis)
+		const bool alternative = std::ranges::any_of(a_state.constraints, [&](const Constraint& c) {
+			if (&c == &a_c || c.group < 0) {
+				return false;
+			}
+			const bool pa = c.anchorA == "penis" && c.a == performer;
+			const bool pb = c.anchorB == "penis" && c.b == performer;
+			if (pa == pb) {
+				return false;
+			}
+			if (ppa == "none"sv) {
+				return true;
+			}
+			const auto& h = pa ? c.anchorB : c.anchorA;
+			return (pa ? c.b : c.a) == receiver && (ppa == "both"sv ? h == "vagina" || h == "anus" : ppa == h);
+		});
+		const bool allowed = !tagged && !alternative;
+		a_note += std::format(" {}[{}->{}] PPA {} '{}'{}", a_c.action, a_c.a, a_c.b, tagged ? "is set to" : "touches", ppa,
+			allowed ? " (ignored, not a candidate here)" : ": dropped");
+		return allowed;
 	}
 
 	bool Aligner::IsCreature(RE::Actor* a_actor, const Anchors& a_anchors, std::string& a_race)
@@ -2770,6 +2796,7 @@ namespace OAA
 		};
 		std::vector<Cand> cands;
 		std::vector<std::pair<int32_t, size_t>> relInfo;  // group, constraint index
+		std::string notes;  // candidates not used and why (settled log)
 		float nearest = std::numeric_limits<float>::max();  // smallest horizontal distance of any rule's two parts at reference height
 		// error = actual position - where the bone would be at reference height without heels
 		auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
@@ -2806,7 +2833,7 @@ namespace OAA
 			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
 				// PPA has this penis in another hole: listed so it's dropped, but never near enough
-				const bool vetoed = cfg.ppaFollow && !PPAAllows(c, A, B);
+				const bool vetoed = cfg.ppaFollow && !PPAAllows(a_state, c, notes);
 				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : gap.Length() });
 			}
 		}
@@ -2830,6 +2857,9 @@ namespace OAA
 				}
 				const float reach = cfg.contactDistance * (a_state.pickedLast[cd.ci] ? kKeepReach : 1.0f);
 				if (cd.dist > reach || used.contains({ c.a, c.anchorA }) || used.contains({ c.b, c.anchorB })) {
+					if (cd.dist > reach && notes.size() < 300) {
+						notes += std::format(" {}[{}->{}] {:.1f} apart (limit {:.0f})", c.action, c.a, c.b, cd.dist, reach);
+					}
 					continue;
 				}
 				used.emplace(c.a, c.anchorA);
@@ -2851,6 +2881,7 @@ namespace OAA
 				logger::info("thread {} candidates in use:{}", a_state.threadID, detail.empty() ? " (none near enough)"s : detail);
 			}
 			a_state.picked = std::move(names);
+			a_state.pickNotes = std::move(notes);
 		}
 
 		// [General] bCarryFallback: one actor held off the floor by a standing partner (princess carry).
@@ -3811,7 +3842,8 @@ namespace OAA
 				logger::info("thread {} node '{}' surfaces:{}", a_state.threadID, a_state.nodeID, ps);
 			}
 			if (!a_state.picked.empty() || std::ranges::any_of(a_state.constraints, [](const Constraint& c) { return c.group >= 0; })) {
-				logger::info("thread {} node '{}' candidates in use:{}", a_state.threadID, a_state.nodeID, a_state.picked.empty() ? " (none near enough)"s : a_state.picked);
+				logger::info("thread {} node '{}' candidates in use:{}{}{}", a_state.threadID, a_state.nodeID, a_state.picked.empty() ? " (none)"s : a_state.picked,
+					a_state.pickNotes.empty() ? "" : "; not used / notes:", a_state.pickNotes);
 			}
 			if (anyCreature) {
 				// which bones the rules used, and where creature bones sit in the creature's own frame
