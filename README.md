@@ -45,6 +45,7 @@ action metadata:
   then the heels come up with the balls of the feet on the floor (a foot the animation already points
   down may come off the floor a little). It takes `fTiptoeShare` (35%) of the height gap, at most what
   its legs and feet can carry. Not used with high heels.
+  Since 0.13.13 also in oral scenes: a standing actor rises to a taller partner who sits or kneels and can't come down.
 - **Rising toward a partner who can't move** (since 0.12.1, `fStandRiseMax`): when a standing or
   squatting actor's partner can't move up or down (lying on the floor, a creature), the standing one
   straightens the knees to go up, feet kept flat on the floor, e.g. a shorter actor squatting over a
@@ -189,6 +190,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.13**: oral scenes with a taller partner sitting or kneeling: the standing actor now also rises on tiptoe (knees first, then the heels), as in kisses. The partner can't come down there, and straightening the knees alone gave little height or none, so the mouth stayed too high. Up to `[LegIK] fTiptoeMax` (menu: "Kiss / oral: max tiptoe") and what the legs and feet can reach; not with high heels. Reported by SanuraG.
 - **0.13.12**: fix: with PPA (Penetration Physics), a SexLab / SexLab P+ stage could get no height correction ("0 rules" in the log): when PPA detected contact with a hole that the animation's tags don't include, the stage's only penis rule was dropped. A contact PPA detects by itself now only chooses between holes the tags allow; a target set in PPA (its menu or tags) still decides. The "candidates in use" log line now says why a rule was not used. Reported by Unitek1.
 - **0.13.11**: fix: when a stage was announced but its animation didn't start (OStim, entering a scene right after a menu hub: the actors keep standing apart), the idle pose was measured, so an actor was lowered while standing apart and the wrong offset stayed after the animation started. Now nothing is corrected while the parts that should touch are far apart (`[General] fApartDistance`, default 40, 0 = off), and the stage is measured once the actors have come together. Creature scenes are not affected.
 - **0.13.10**: fix: creature scenes were skipped with "actor 0 has no 'NPC' node" when the creature's skeleton has no `NPC` node (vanilla, More Nasty Critters and OCreatures falmer/wolf/dog skeletons; there `NPC Root [Root]` hangs under `_` or `Canine_`). Anchor Align now uses the parent of `NPC Root [Root]` in that case. Reported by Unitek1.

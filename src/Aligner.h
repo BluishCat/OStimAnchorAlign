@@ -294,6 +294,8 @@ namespace OAA
 			float tiptoeCapLogged = -1.0f;
 			// may go up by straightening the knees (partner can't move vertically), feet kept flat
 			bool kneeRise = false;
+			bool oralTip = false;         // ... and, for oral, on tiptoe for what the knees can't reach
+			float legRiseCap = 0.0f;      // how far straightening the knees raises it (this frame)
 			float riseCapLogged = -1.0f;
 			bool tipWritten = false;
 			std::array<RE::NiPointer<RE::NiAVObject>, 2> tipFoot;

@@ -2781,6 +2781,7 @@ namespace OAA
 			float w;
 			RE::NiPoint3 r;
 			bool tiptoe = false;  // mouth to mouth: the shorter standing actor may go up on tiptoe
+			bool oral = false;    // mouth to groin: a standing actor may go up to a partner that can't come down
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
@@ -2822,7 +2823,8 @@ namespace OAA
 			if (!boneA || !boneB) {
 				continue;
 			}
-			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth" });
+			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth",
+				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus") });
 			relInfo.emplace_back(c.group, ci);
 			auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
 				const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
@@ -3248,25 +3250,37 @@ namespace OAA
 			// a standing (or squatting) actor tied to a partner that can't move vertically (lying,
 			// creature, VR player) is the only one that can close the gap upward: let it go up by
 			// straightening the knees, feet kept flat where the animation puts them (cowgirl squats
-			// over a lying partner sank into the hips when the squatting actor was the shorter one)
+			// over a lying partner sank into the hips when the squatting actor was the shorter one).
+			// Oral: a taller partner sitting or kneeling at the groin can't come down either (a kneeling
+			// one only goes up), and standing legs are nearly straight, so the rest goes on tiptoe.
 			for (auto& a : a_state.actors) {
-				a.kneeRise = false;
+				a.kneeRise = a.oralTip = false;
 			}
 			if (cfg.LegIKOn() && cfg.standRiseMax > 0.0f) {
 				for (const auto& r : rels) {
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
 					for (const auto [s, p] : { std::pair{ ia, ib }, std::pair{ ib, ia } }) {
 						auto& as = a_state.actors[s];
-						if (as.kneeRise || !legOn(s) || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s]) || std::isnan(zFix0[p])) {
+						if (as.kneeRise || !legOn(s) || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s])) {
+							continue;
+						}
+						const bool oralTip = r.oral && cfg.tiptoeMax > 0.0f && as.shoeHeel <= 0.5f && zPrior[s] <= 0.0f;
+						if (std::isnan(zFix0[p]) && !(oralTip && isKneeler(p) && !takes(p))) {
 							continue;
 						}
 						std::string legInfo;
 						const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr);
-						const float cap = std::min(cfg.standRiseMax * as.height, legCap);
+						float cap = std::min(cfg.standRiseMax * as.height, legCap);
+						const float footCap = oralTip ? LegIK::TiptoeCapacity(as.root, as.prevWorld.z, as.base.z, 4.0f * as.height, kTipMinPitch, kTipFootLift * as.height) : 0.0f;
+						as.legRiseCap = cap;
+						if (footCap > 0.0f) {
+							cap = std::max(cap, std::min(cfg.tiptoeMax * as.height, cap + footCap));
+							as.oralTip = true;
+						}
 						if (cfg.verbose && std::fabs(cap - as.riseCapLogged) > 1.0f) {
 							as.riseCapLogged = cap;
-							logger::info("thread {} actor {:08X}: partner {:08X} can't move up or down, knees can raise this actor {:.1f} (limit {:.1f});{}", a_state.threadID, as.formID,
-								a_state.actors[p].formID, legCap, cfg.standRiseMax * as.height, legInfo);
+							logger::info("thread {} actor {:08X}: partner {:08X} can't come down, this actor can rise {:.1f} = knees {:.1f} (limit {:.1f}) + ankles {:.1f};{}", a_state.threadID, as.formID,
+								a_state.actors[p].formID, cap, as.legRiseCap, cfg.standRiseMax * as.height, cap - as.legRiseCap, legInfo);
 						}
 						if (cap > 0.3f) {
 							tipMax[s] = cap;
@@ -3609,7 +3623,9 @@ namespace OAA
 					a_state.threadID, a.formID, dropBend + dropTip, dropBend, dropTip, a.base.z - a.footBelow[0], a.base.z - a.footBelow[1], a.raised, stage.ready ? "the tilted stage's center" : "the lowest partner's");
 			}
 			// raised by straightening the knees (partner can't move): same leg IK, feet stay planted
-			const bool kneeRiseIK = standing && a.kneeRise && zRel > 0.3f;
+			// (oral: beyond what the knees reach, the tiptoe step below does knees and ankles together)
+			const bool kneesThenToes = a.kneeRise && a.oralTip && zRel > a.legRiseCap + 0.05f;
+			const bool kneeRiseIK = standing && a.kneeRise && !kneesThenToes && zRel > 0.3f;
 			const bool standIK = standing && (zRel + dropBend < -0.3f || raise > 0.3f || kneeRiseIK);
 			const float ikUp = liftPart + raise - dropBend;  // feet / knees go up by this with the body
 			const auto ikLocal = ikUp != 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
@@ -3707,7 +3723,7 @@ namespace OAA
 				a.legSpread = 0.0f;
 			}
 
-			// tiptoe: a standing actor raised by the solve (only the kiss tiptoe raises one), or by the
+			// tiptoe: a standing actor raised by the solve (kiss, or oral beyond the knees' reach), or by the
 			// framework above the floor (dropTip), pitches its feet so the balls of the feet go back
 			// onto the floor and the heels come up
 			a.tiptoe = 0.0f;
@@ -3734,7 +3750,9 @@ namespace OAA
 					// footPart above where the animation put them, then the feet pitch by footPart
 					const float rise = tipRise;
 					const float footCap = std::max(0.0f, LegIK::TiptoeCapacity(a.root, rise, a.base.z, 4.0f * a.height, kTipMinPitch, kTipFootLift * a.height));
-					const float footPart = std::min(rise, footCap);
+					// oral: knees first, so the feet stay flat until the knees are straight (no jump
+					// when the rise crosses what the knees alone can do)
+					const float footPart = std::min(kneesThenToes ? std::max(0.0f, rise - a.legRiseCap) : rise, footCap);
 					const float legPart = rise - footPart;
 					float legErr = 0.0f;
 					if (legPart > 0.05f) {

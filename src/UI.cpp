@@ -573,9 +573,9 @@ namespace OAA::UI
 			SeparatorText(T("Common adjustments", "よく使う調整"));
 			BeginDisabled(!g_cfg.legIK);
 			Slider("Max lowering", "下げる量の上限", "maxdrop", &g_cfg.maxLegDrop, 0.0f, 60.0f, "%.0f");
-			Slider("Kiss: max tiptoe", "キス：背伸びの上限", "tiptoe", &g_cfg.tiptoeMax, 0.0f, 10.0f, "%.1f");
-			Help("When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. 0 = off.",
-				"立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。0でオフ。");
+			Slider("Kiss / oral: max tiptoe", "キス・オーラル：背伸びの上限", "tiptoe", &g_cfg.tiptoeMax, 0.0f, 10.0f, "%.1f");
+			Help("When two standing actors kiss, the shorter one rises on tiptoe up to this far (heels up, balls of the feet on the floor) instead of the taller one bending all the way down. Oral: a standing actor rises the same way to a taller partner who sits or kneels and can't come down. 0 = off.",
+				"立ったままキスするとき、背の高い側がすべて膝を曲げる代わりに、背の低い側がここまで背伸びします（かかとを上げ、つま先側は床に付けたまま）。オーラルでは、座るか膝立ちで下がれない背の高い相手に合わせて、立っている側が同じように背伸びします。0でオフ。");
 			EndDisabled();
 			BeginDisabled(!g_cfg.armIK);
 			Slider("Breast: hand up/down", "胸：手の位置（上下）", "breastup", &g_cfg.breastUp, -15.0f, 15.0f, "%.1f");
@@ -770,8 +770,8 @@ namespace OAA::UI
 				static char ostimScene[96] = "";
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
-					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss" };
-				if (Combo(L("OStim scene preset (kisses, carrying)", "OStimシーンのプリセット（キス・抱き上げ）", "ostimpreset").c_str(), &preset, kPresets, 8) && preset > 0) {
+					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2" };
+				if (Combo(L("OStim scene preset (kisses, carrying, oral)", "OStimシーンのプリセット（キス・抱き上げ・オーラル）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
 				InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
