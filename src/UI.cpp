@@ -661,6 +661,9 @@ namespace OAA::UI
 				Check("Hands follow manual alignment", "手動で位置調整しても手を離さない", "followmove", &g_cfg.followManualMove);
 				Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
 					"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。");
+				Check("Hands on own knees follow them", "自分の膝に置いた手を膝に合わせる", "ownlegs", &g_cfg.followOwnLegs);
+				Help("When the knees are bent or straightened to correct the height (also for high heels), a hand resting on the actor's own knee or leg moves along instead of going through it.",
+					"身長差（ハイヒールの分も含む）の補正で膝を曲げ伸ばししたとき、自分の膝や脚に置いた手が一緒に動き、突き抜けなくなります。");
 				Slider("Max wrist bend (deg)", "手首の曲がりの上限（度）", "wrist", &g_cfg.maxWristAngle, 0.0f, 180.0f, "%.0f");
 				Slider("Elbow swivel (deg)", "肘の回転（度）", "swivel", &g_cfg.elbowSwivel, 0.0f, 120.0f, "%.0f");
 				Slider("Upper-body lean", "上半身の傾き", "lean", &g_cfg.spineLean, 0.0f, 1.0f);
@@ -770,7 +773,8 @@ namespace OAA::UI
 				static char ostimScene[96] = "";
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
-					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2" };
+					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
+					"OARE_CowgirlSquattingLetGo" };
 				if (Combo(L("OStim scene preset (kisses, carrying, oral)", "OStimシーンのプリセット（キス・抱き上げ・オーラル）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}

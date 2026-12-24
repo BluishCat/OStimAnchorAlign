@@ -1500,6 +1500,118 @@ namespace OAA
 		}
 	}
 
+	// Hands the animation rests on the actor's own knees / legs (squatting cowgirl): the leg IK moves
+	// the knees while the arms stay with the torso, so the hands went through the knees (8 units of
+	// heel lift raise the knees of a deep squat by 12). Call right before the leg IK, with the legs
+	// still in the animated pose (moved with the body): notes which leg bone each palm rests on and
+	// where. UpdateArms then keeps the palm there on the bent leg.
+	void Aligner::CaptureOwnLegTouch(ThreadState& a_state, size_t a_index)
+	{
+		constexpr float kReach = 9.0f;       // palm to the leg's bone line, x height
+		constexpr float kRelease = 1.3f;     // a resting hand stays up to this x kReach away
+		constexpr float kHipPart = 0.35f;    // upper part of the thigh: hands there are on the hips / groin
+		struct LegBones
+		{
+			RE::BSFixedString thigh, calf, foot;
+		};
+		static const std::array<LegBones, 2> kLegs{ LegBones{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]" },
+			LegBones{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" } };
+		static const std::array<std::pair<RE::BSFixedString, RE::BSFixedString>, 4> kPartnerParts{
+			std::pair{ RE::BSFixedString{ "NPC Pelvis [Pelv]" }, RE::BSFixedString{ "NPC Spine2 [Spn2]" } },
+			std::pair{ RE::BSFixedString{ "NPC Spine2 [Spn2]" }, RE::BSFixedString{ "NPC Head [Head]" } },
+			std::pair{ RE::BSFixedString{ "NPC L Forearm [LLar]" }, RE::BSFixedString{ "NPC L Hand [LHnd]" } },
+			std::pair{ RE::BSFixedString{ "NPC R Forearm [RLar]" }, RE::BSFixedString{ "NPC R Hand [RHnd]" } }
+		};
+		// distance to the segment a-b; a_t = where along it (0 = a, 1 = b)
+		auto distance = [](const RE::NiPoint3& p, const RE::NiPoint3& a, const RE::NiPoint3& b, float* a_t = nullptr) {
+			const auto ab = b - a;
+			const float len2 = ab.SqrLength();
+			const float t = len2 > 1e-4f ? std::clamp((p - a).Dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+			if (a_t) {
+				*a_t = t;
+			}
+			return (p - (a + ab * t)).Length();
+		};
+
+		auto& a = a_state.actors[a_index];
+		const auto& cfg = a_state.settings;
+		const bool active = cfg.armIK && cfg.followOwnLegs && !a_state.NoArms(a_index) && !a.creature && !REL::Module::IsVR();
+		if (active) {
+			// the arms as animated: take back last frame's edit where the animation didn't overwrite it
+			ReleaseSpine(a.spine);
+			for (auto& arm : a.arms) {
+				if (arm.upper) {
+					ReleaseArm(arm);
+				}
+			}
+		}
+		for (auto& arm : a.arms) {
+			const auto was = arm.ownBone;
+			arm.ownBone.reset();
+			if (!active || !arm.upper || !arm.end || arm.unsafeSkin) {
+				continue;
+			}
+			const auto p = arm.finger ? (arm.end->world.translate + arm.finger->world.translate) * 0.5f : arm.end->world.translate;
+			float best = kReach * a.height * (was ? kRelease : 1.0f);
+			RE::NiAVObject* bone = nullptr;
+			for (const auto& leg : kLegs) {
+				const auto thigh = a.root->GetObjectByName(leg.thigh);
+				const auto calf = a.root->GetObjectByName(leg.calf);
+				const auto foot = a.root->GetObjectByName(leg.foot);
+				if (!thigh || !calf || !foot) {
+					continue;
+				}
+				float t = 0.0f;
+				if (const float d = distance(p, thigh->world.translate, calf->world.translate, &t); d < best && t > (was ? kHipPart - 0.1f : kHipPart)) {
+					best = d;
+					bone = thigh;
+				}
+				// (at the knee both are about as near: the thigh wins)
+				if (const float d = distance(p, calf->world.translate, foot->world.translate); d < best - 0.5f) {
+					best = d;
+					bone = calf;
+				}
+			}
+			if (!bone) {
+				continue;
+			}
+			// a hand nearer to a partner's body is on the partner, even if no action says so
+			const float partnerLimit = was ? best * 0.7f : best;
+			bool onPartner = false;
+			for (size_t j = 0; j < a_state.actors.size() && !onPartner; ++j) {
+				const auto root = a_state.actors[j].root;
+				if (j == a_index || !root) {
+					continue;
+				}
+				auto nearer = [&](const RE::BSFixedString& a_from, const RE::BSFixedString& a_to) {
+					const auto from = root->GetObjectByName(a_from);
+					const auto to = root->GetObjectByName(a_to);
+					return from && to && distance(p, from->world.translate, to->world.translate) < partnerLimit;
+				};
+				for (const auto& [from, to] : kPartnerParts) {
+					onPartner = onPartner || nearer(from, to);
+				}
+				for (const auto& leg : kLegs) {
+					onPartner = onPartner || nearer(leg.thigh, leg.calf) || nearer(leg.calf, leg.foot);
+				}
+			}
+			const float scale = bone->world.scale;
+			if (onPartner || !(scale > 0.0001f)) {
+				continue;
+			}
+			const auto local = (bone->world.rotate.Transpose() * (p - bone->world.translate)) / scale;
+			if (!LegIK::Finite(local)) {
+				continue;
+			}
+			arm.ownBone.reset(bone);
+			arm.ownLocal = local;
+			if (!was && cfg.verbose) {
+				logger::info("thread {} actor {:08X}: {} hand rests on its own leg ('{}', {:.1f} away), it follows the leg IK", a_state.threadID, a.formID,
+					&arm == &a.arms[1] ? "right" : "left", bone->name.c_str(), best);
+			}
+		}
+	}
+
 	void Aligner::UpdateArms(ThreadState& a_state, float a_delta)
 	{
 		static const std::array<std::array<RE::BSFixedString, 3>, 2> kArms{ std::array<RE::BSFixedString, 3>{ "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" },
@@ -1663,6 +1775,19 @@ namespace OAA
 						}
 					}
 				}
+				// resting on the actor's own leg, which the leg IK moved: stay on it (a declared touch
+				// of a partner goes first)
+				static const std::string kOwnLeg{ "ownleg" };
+				if (active && !a_state.NoArms(i) && arm.ownBone) {
+					const bool touching = target && best <= cfg.handReach * A.height * (arm.engaged && arm.target != kOwnLeg ? cfg.handRelease : 1.0f);
+					if (!touching) {
+						best = 0.0f;
+						desired = arm.ownBone->world.translate + (arm.ownBone->world.rotate * arm.ownLocal) * arm.ownBone->world.scale;
+						target = &kOwnLeg;
+						arm.gap = {};
+						arm.targetBone = arm.ownBone;
+					}
+				}
 				// touching or not, with hysteresis: a distance-graded weight left the hand halfway when the
 				// animation moved it off the target (a hand travelling cheek -> breast stopped at the neck)
 				const float reach = cfg.handReach * A.height;
@@ -1706,6 +1831,11 @@ namespace OAA
 			}
 		}
 
+		// carrying hands don't lean: the necks were aimed before the arms, so a leaning carrier took his
+		// head away from a kiss (OARE Princess Carry Kiss). Nor do hands on the own legs: the shoulders
+		// don't move with the knees.
+		auto leans = [](const Job& j) { return *j.target != "carryback" && *j.target != "carryleg" && *j.target != "ownleg"; };
+
 		// 3. lean: a person reaching down/forward bends the upper body instead of breaking the wrist.
 		// Swing Spine1 then Spine2 so the reaching shoulders travel part of the hand correction.
 		if (active && cfg.spineLean > 0.0f) {
@@ -1717,9 +1847,7 @@ namespace OAA
 				RE::NiPoint3 shoulder{}, move{};
 				float w = 0.0f;
 				for (auto& j : jobs) {
-					// carrying hands don't lean: the necks were aimed before the arms, so a leaning
-					// carrier took his head away from a kiss (OARE Princess Carry Kiss)
-					if (j.owner != i || *j.target == "carryback" || *j.target == "carryleg") {
+					if (j.owner != i || !leans(j)) {
 						continue;
 					}
 					shoulder += j.arm->upper->world.translate * j.weight;
@@ -1740,7 +1868,7 @@ namespace OAA
 				// shoulders moved with Spine1; recompute where they are now
 				RE::NiPoint3 shoulder2{};
 				for (auto& j : jobs) {
-					if (j.owner == i) {
+					if (j.owner == i && leans(j)) {
 						shoulder2 += j.arm->upper->world.translate * j.weight;
 					}
 				}
@@ -3630,6 +3758,7 @@ namespace OAA
 			const float ikUp = liftPart + raise - dropBend;  // feet / knees go up by this with the body
 			const auto ikLocal = ikUp != 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
 			a.ikLift = kneelIK || standIK ? liftPart : 0.0f;
+			bool legsMoved = false;  // the leg IK ran: hands on the own legs follow them (UpdateArms)
 			a.footRaiseApplied = 0.0f;
 			if (cfg.verbose && std::fabs(raise - a.footRaiseLogged) > 1.0f) {
 				a.footRaiseLogged = raise;
@@ -3661,8 +3790,10 @@ namespace OAA
 					}
 				}
 				if (stillBent && !REL::Module::IsVR()) {
-					continue;
+					continue;  // (the hands' places on the own legs are kept too)
 				}
+				CaptureOwnLegTouch(a_state, i);
+				legsMoved = true;
 				std::string failInfo;
 				// wider stance: only while lowered (not when the knees straighten to go up)
 				LegIK::Spread spread;
@@ -3745,6 +3876,7 @@ namespace OAA
 					}
 				}
 				a.tiptoe = tipRise;
+				legsMoved = still;  // paused animation: the pose and the hands' places from before
 				if (!still) {
 					// the knees straighten for what the ankles can't carry: the ankles end up
 					// footPart above where the animation put them, then the feet pitch by footPart
@@ -3756,6 +3888,8 @@ namespace OAA
 					const float legPart = rise - footPart;
 					float legErr = 0.0f;
 					if (legPart > 0.05f) {
+						CaptureOwnLegTouch(a_state, i);
+						legsMoved = true;
 						const auto r = LegIK::Apply(a.root, toLocal(RE::NiPoint3{ 0.0f, 0.0f, legPart }), LegIK::Mode::kStand);
 						legErr = r.footError;
 					}
@@ -3775,6 +3909,11 @@ namespace OAA
 			} else {
 				a.tipWritten = false;
 				a.tiptoeLogged = 0.0f;
+			}
+			if (!legsMoved) {
+				for (auto& arm : a.arms) {
+					arm.ownBone.reset();
+				}
 			}
 		}
 

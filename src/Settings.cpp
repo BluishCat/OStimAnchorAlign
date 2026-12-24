@@ -117,6 +117,7 @@ namespace OAA
 		s.handRelease = std::clamp(ReadFloat(L"ArmIK", L"fReleaseDistance", s.handRelease), 1.0f, 3.0f);
 		s.skipUnboundSkin = ReadInt(L"ArmIK", L"bSkipUnfollowableMeshes", 1) != 0;
 		s.followManualMove = ReadInt(L"ArmIK", L"bFollowManualMove", 1) != 0;
+		s.followOwnLegs = ReadInt(L"ArmIK", L"bFollowOwnLegs", 1) != 0;
 		s.spineLean = std::clamp(ReadFloat(L"ArmIK", L"fSpineLean", s.spineLean), 0.0f, 1.0f);
 		s.maxSpineLean = std::clamp(ReadFloat(L"ArmIK", L"fMaxSpineLean", s.maxSpineLean), 0.0f, 60.0f);
 		s.pauseKey = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseKey", 0xC5), 0, 0xFF));
@@ -263,6 +264,7 @@ namespace OAA
 		WriteFloat(L"ArmIK", L"fReleaseDistance", handRelease);
 		WriteInt(L"ArmIK", L"bSkipUnfollowableMeshes", skipUnboundSkin ? 1 : 0);
 		WriteInt(L"ArmIK", L"bFollowManualMove", followManualMove ? 1 : 0);
+		WriteInt(L"ArmIK", L"bFollowOwnLegs", followOwnLegs ? 1 : 0);
 		WriteFloat(L"ArmIK", L"fSpineLean", spineLean);
 		WriteFloat(L"ArmIK", L"fMaxSpineLean", maxSpineLean);
 		WriteFloat(L"ArmIK", L"fBreastUp", breastUp);

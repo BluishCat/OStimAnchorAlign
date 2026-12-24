@@ -152,6 +152,10 @@ namespace OAA
 			bool engaged = false;     // touching (hysteresis: engage within reach, let go beyond release)
 			bool unsafeSkin = false;  // a worn mesh skins this arm through transforms we can't move (see SkinBlocksArm)
 			float skinCheckTimer = 0.0f;
+			// hand resting on the actor's own leg: the bone it rests on and the palm in that bone's space,
+			// taken from the animated pose just before the leg IK moves the legs (empty = not resting)
+			RE::NiPointer<RE::NiAVObject> ownBone;
+			RE::NiPoint3 ownLocal{};
 		};
 
 		struct SpineState
@@ -406,6 +410,7 @@ namespace OAA
 		void UpdateArms(ThreadState& a_state, float a_delta);
 		void UpdateManualMoves(ThreadState& a_state);
 		static void ReleaseArm(ArmState& a_arm);
+		static void CaptureOwnLegTouch(ThreadState& a_state, size_t a_index);
 		static void ReleaseSpine(SpineState& a_spine);
 		static void RemoveDirectOffset(ActorState& a_actor);
 		void UpdateNecks(ThreadState& a_state, float a_delta);

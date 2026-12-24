@@ -76,6 +76,8 @@ action metadata:
   Since 0.12.0, moving an actor with OStim's alignment menu (or SexLab's position adjust) no longer
   makes touching hands let go: they follow the partner as far as `fMaxShift` allows, also when OStim
   re-applies a saved alignment on a later visit of the stage (`bFollowManualMove`).
+  Since 0.13.14, a hand resting on the actor's own knee or leg follows it when the leg IK bends or
+  straightens the knees (`bFollowOwnLegs`; not in VR).
 - **Neck IK** (`[NeckIK]`, since 0.10.0): when the body offset can't line up a mouth with its target
   (a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches it
   (Neck a part, Head the rest, at most `fMaxAngle`, default 30 degrees). A kiss is shared, the taller
@@ -190,6 +192,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.14**: hands resting on the actor's own knees or legs now follow them. When the leg IK changes how far the knees bend (high heels, height difference), the hands used to stay with the upper body, so the knees went through them (e.g. OARE "Cowgirl Squatting Let Go" with heels). Hands touching a partner work as before. On by default: `[ArmIK] bFollowOwnLegs` (menu: "Hands on own knees follow them"). Not in Skyrim VR yet. Reported by L44keri.
 - **0.13.13**: oral scenes with a taller partner sitting or kneeling: the standing actor now also rises on tiptoe (knees first, then the heels), as in kisses. The partner can't come down there, and straightening the knees alone gave little height or none, so the mouth stayed too high. Up to `[LegIK] fTiptoeMax` (menu: "Kiss / oral: max tiptoe") and what the legs and feet can reach; not with high heels. Reported by SanuraG.
 - **0.13.12**: fix: with PPA (Penetration Physics), a SexLab / SexLab P+ stage could get no height correction ("0 rules" in the log): when PPA detected contact with a hole that the animation's tags don't include, the stage's only penis rule was dropped. A contact PPA detects by itself now only chooses between holes the tags allow; a target set in PPA (its menu or tags) still decides. The "candidates in use" log line now says why a rule was not used. Reported by Unitek1.
 - **0.13.11**: fix: when a stage was announced but its animation didn't start (OStim, entering a scene right after a menu hub: the actors keep standing apart), the idle pose was measured, so an actor was lowered while standing apart and the wrong offset stayed after the animation started. Now nothing is corrected while the parts that should touch are far apart (`[General] fApartDistance`, default 40, 0 = off), and the stage is measured once the actors have come together. Creature scenes are not affected.
