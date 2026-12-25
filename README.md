@@ -63,7 +63,8 @@ action metadata:
 - **Furniture** (since 0.9.0, `[Furniture]`): OStim's furniture type (bed, chair, bench, table, wall ...) is read, and the
   surface under the body is measured with the game's collision (straight down from the feet, knees, pelvis and chest; actors,
   loose objects and things above the body are ignored). An actor whose pelvis rests on a raised surface counts as sitting/lying:
-  not moved down, no knee bending. A pelvis/chest (lying), knees (kneeling) or feet (standing on the furniture, since 0.13.2) that sank into the surface are lifted out, up to
+  not moved down, no knee bending (since 0.13.15 judged at the animation's own height, and an actor on the lap of a partner
+  sitting on the seat doesn't count). A pelvis/chest (lying), knees (kneeling) or feet (standing on the furniture, since 0.13.2) that sank into the surface are lifted out, up to
   `fMaxLift`; partners touching a lifted body (lying on top, kneeling or crouching on the furniture) go up with it (`bLiftPartners`,
   since 0.13.1). Per type settings are `furniture` in `anchors.json` (walls are not measured).
 - **Arm IK** (`[ArmIK]`): touching hands (groping breasts/butt, stroking the head, holding, fingering,
@@ -192,6 +193,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.15**: chair scenes with a shorter actor on the lap (e.g. Billyy "Chair Rev Lotus"): no more rubber-banding or floating. Whether a pelvis rests on the seat is now judged at the animation's own height instead of the actor's scale (a short actor bouncing on the lap came close to the seat on every stroke and flipped between sitting and standing), an actor straddling a partner who sits on the seat counts as on the lap, and a back rest under a leaning chest no longer lifts the body. Test scene: "Warp to it" also stops OStim's auto mode. Reported by SanuraG.
 - **0.13.14**: hands resting on the actor's own knees or legs now follow them. When the leg IK changes how far the knees bend (high heels, height difference), the hands used to stay with the upper body, so the knees went through them (e.g. OARE "Cowgirl Squatting Let Go" with heels). Hands touching a partner work as before. On by default: `[ArmIK] bFollowOwnLegs` (menu: "Hands on own knees follow them"). Not in Skyrim VR yet. Reported by L44keri.
 - **0.13.13**: oral scenes with a taller partner sitting or kneeling: the standing actor now also rises on tiptoe (knees first, then the heels), as in kisses. The partner can't come down there, and straightening the knees alone gave little height or none, so the mouth stayed too high. Up to `[LegIK] fTiptoeMax` (menu: "Kiss / oral: max tiptoe") and what the legs and feet can reach; not with high heels. Reported by SanuraG.
 - **0.13.12**: fix: with PPA (Penetration Physics), a SexLab / SexLab P+ stage could get no height correction ("0 rules" in the log): when PPA detected contact with a hole that the animation's tags don't include, the stage's only penis rule was dropped. A contact PPA detects by itself now only chooses between holes the tags allow; a target set in PPA (its menu or tags) still decides. The "candidates in use" log line now says why a rule was not used. Reported by Unitek1.

@@ -2674,18 +2674,35 @@ namespace OAA
 			bool seatedNow = false;
 			// an upright chest rests on nothing (a surface at chest height is a table the actor sits at)
 			const bool chestUpright = !std::isnan(pelvisAbs) && !std::isnan(chestAbs) && chestAbs - pelvisAbs > cfg.kneelTorsoUp * a.height;
-			for (const auto [k, abs] : { std::pair{ kProbePelvis, pelvisAbs }, std::pair{ kProbeChest, chestAbs } }) {
-				if (k == kProbeChest && chestUpright) {
-					continue;
-				}
+			// The seat has the same height for everyone, the bones don't: a short actor bouncing on a
+			// partner's lap came within fRestHeight of the seat on every stroke and flipped between
+			// sitting and standing. So the bones are compared at the animation's reference height.
+			const float refRatio = a.RefRatio() > 0.01f ? a.RefRatio() : 1.0f;
+			auto atRef = [&](float a_abs) { return baseZ + (a_abs - baseZ - a.heelWorld.z) / refRatio; };
+			auto restsOn = [&](size_t k, float a_abs) {
 				const float s = surfaceAt(k);
-				if (!std::isnan(s) && !std::isnan(abs) && s > baseZ + 5.0f && abs - s < cfg.restHeight * a.height) {
-					seatedNow = true;
-				}
+				return !std::isnan(s) && !std::isnan(a_abs) && s > baseZ + 5.0f && atRef(a_abs) - s < cfg.restHeight;
+			};
+			a.pelvisRests = restsOn(kProbePelvis, pelvisAbs);
+			if (const auto b = root->GetObjectByName(kPelvis)) {
+				a.pelvisRef = SP(b) - a.prevWorld;
+				a.pelvisRef.z = atRef(pelvisAbs);
+			}
+			seatedNow = a.pelvisRests || (!chestUpright && restsOn(kProbeChest, chestAbs));
+			// straddling a partner who sits on the seat: the partner carries this actor, not the seat
+			// (partners later in the list: their values are from the last frame)
+			// (once settled the margins are wider, so a stroke near the limit doesn't flip it)
+			const bool wasOnLap = settled && a.onLap;
+			a.onLap = a.probed && std::ranges::any_of(a_state.actors, [&](const ActorState& o) {
+				return &o != &a && !o.creature && o.probed && o.pelvisRests && a.pelvisRef.z - o.pelvisRef.z > (wasOnLap ? 3.0f : 5.0f) &&
+				       std::hypot(a.pelvisRef.x - o.pelvisRef.x, a.pelvisRef.y - o.pelvisRef.y) < (wasOnLap ? 25.0f : 20.0f);
+			});
+			if (a.onLap) {
+				seatedNow = false;
 			}
 			// thighs on a raised seat with the feet hanging down to the floor: sitting, not kneeling
 			// (a kneeling actor's feet are on the same surface as the knees)
-			if (!seatedNow && kneeAbs < 1e8f && kneeFloor > baseZ + 5.0f) {
+			if (!seatedNow && !a.onLap && kneeAbs < 1e8f && kneeFloor > baseZ + 5.0f) {
 				const float footAbs = std::min(std::isnan(legAbs[0]) ? 1e9f : legAbs[0], std::isnan(legAbs[1]) ? 1e9f : legAbs[1]);
 				if (footAbs < kneeFloor - 15.0f * a.height) {
 					seatedNow = true;
@@ -2765,7 +2782,7 @@ namespace OAA
 				if (const auto t = root->GetObjectByName(kThighL)) {
 					hipRel = SP(t).z - a.prevWorld.z;
 				}
-				a.heights = std::format("pelvis{} chest{} hip{} knee{} feet{}/{} kneeSurface{}", rel(pelvisAbs), rel(chestAbs), rel(hipRel), rel(kneeAbs),
+				a.heights = std::format("{}pelvis{} chest{} hip{} knee{} feet{}/{} kneeSurface{}", a.onLap ? "on a partner's lap, " : "", rel(pelvisAbs), rel(chestAbs), rel(hipRel), rel(kneeAbs),
 					rel(legAbs[0]), rel(legAbs[1]), rel(kneeFloor));
 			}
 			// sunk into the surface (bed mattress higher than the marker, a larger body on a
@@ -2793,7 +2810,10 @@ namespace OAA
 				};
 				if (a.lying) {
 					check(kProbePelvis, pelvisAbs, cfg.bodyClearance);
-					if (!chestUpright) {
+					// (a surface under the chest well above the seat the pelvis is on is the back rest the
+					// actor leans over: nothing to be lifted out of)
+					const bool backRest = a.pelvisRests && surfaceAt(kProbeChest) > surfaceAt(kProbePelvis) + 8.0f * a.height;
+					if (!chestUpright && !backRest) {
 						check(kProbeChest, chestAbs, cfg.bodyClearance);
 					}
 				} else if (a.kneeling) {
@@ -3400,8 +3420,11 @@ namespace OAA
 						const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr);
 						float cap = std::min(cfg.standRiseMax * as.height, legCap);
 						const float footCap = oralTip ? LegIK::TiptoeCapacity(as.root, as.prevWorld.z, as.base.z, 4.0f * as.height, kTipMinPitch, kTipFootLift * as.height) : 0.0f;
+						if (as.onLap) {
+							cap = cfg.maxOffset;  // the legs go up with the body (step 5): no knee limit
+						}
 						as.legRiseCap = cap;
-						if (footCap > 0.0f) {
+						if (footCap > 0.0f && !as.onLap) {
 							cap = std::max(cap, std::min(cfg.tiptoeMax * as.height, cap + footCap));
 							as.oralTip = true;
 						}
@@ -3753,7 +3776,11 @@ namespace OAA
 			// raised by straightening the knees (partner can't move): same leg IK, feet stay planted
 			// (oral: beyond what the knees reach, the tiptoe step below does knees and ankles together)
 			const bool kneesThenToes = a.kneeRise && a.oralTip && zRel > a.legRiseCap + 0.05f;
-			const bool kneeRiseIK = standing && a.kneeRise && !kneesThenToes && zRel > 0.3f;
+			// on a partner's lap the legs lie over the partner's: raised, they go along with the body.
+			// Feet kept at their animated height stretched the knees and pushed the thighs into the
+			// partner's (leg bones 3 apart instead of the animation's 11)
+			const bool lapRise = standing && a.onLap && zRel > 0.0f;
+			const bool kneeRiseIK = standing && a.kneeRise && !kneesThenToes && !lapRise && zRel > 0.3f;
 			const bool standIK = standing && (zRel + dropBend < -0.3f || raise > 0.3f || kneeRiseIK);
 			const float ikUp = liftPart + raise - dropBend;  // feet / knees go up by this with the body
 			const auto ikLocal = ikUp != 0.0f ? toLocal(a.currentWorld - RE::NiPoint3{ 0.0f, 0.0f, ikUp }) : local;
@@ -3859,7 +3886,7 @@ namespace OAA
 			// onto the floor and the heels come up
 			a.tiptoe = 0.0f;
 			const float tipRise = std::max(a.currentWorld.z, 0.0f) + dropTip;
-			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK &&
+			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK && !lapRise &&
 				tipRise > 0.3f) {
 				bool still = a.tipWritten;
 				for (size_t k = 0; k < 2 && still; ++k) {
@@ -4115,7 +4142,7 @@ namespace OAA
 				std::string s;
 				for (size_t i = 0; i < n; ++i) {
 					const auto& a = a_state.actors[i];
-					s += std::format(" [{}] h={:.3f} support={:.1f}{} lift={:.1f} solved={} applied={}", i, a.height, a.supportHeight, a.seated ? " seated"s : a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : a.kneeRise ? " grounded(knee rise)"s : " grounded"s) : " lifted"s, a.lift, Fmt(solved[i]), Fmt(a.currentWorld));
+					s += std::format(" [{}] h={:.3f} support={:.1f}{} lift={:.1f} solved={} applied={}", i, a.height, a.supportHeight, a.seated ? " seated"s : a.lying ? " lying"s : a.grounded ? (a.kneeling ? std::format(" kneeling(rise<={:.1f})", a.kneelRiseMax) : a.kneeRise ? (a.onLap ? " on lap(legs along)"s : " grounded(knee rise)"s) : " grounded"s) : " lifted"s, a.lift, Fmt(solved[i]), Fmt(a.currentWorld));
 					for (size_t k = 0; k < 2; ++k) {
 						if (a.arms[k].weight > 0.0f) {
 							s += std::format(" {}hand->{}(w={:.2f} shift={} gap={} err={:.1f})", k ? "R" : "L", a.arms[k].target, a.arms[k].weight,

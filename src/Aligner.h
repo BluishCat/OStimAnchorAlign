@@ -256,6 +256,11 @@ namespace OAA
 			std::array<std::string, 6> surfaceRef{};  // what was hit (log)
 			bool probed = false;
 			bool seated = false;         // resting on a raised surface (chair, bed, table); counted as lying
+			// pelvis at the animation's reference height (own scale and heels taken out): tells who sits
+			// on the seat and who sits on that partner's lap, whatever the actors' heights
+			RE::NiPoint3 pelvisRef{};
+			bool pelvisRests = false;    // pelvisRef is within fRestHeight of a raised surface
+			bool onLap = false;          // above a partner whose pelvis rests on the seat
 			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
 			float liftShared = 0.0f;     // part of lift taken from a lifted partner ([Furniture] bLiftPartners)
 			bool onFurniture = false;    // a foot or knee rests on the scene's furniture (probe)

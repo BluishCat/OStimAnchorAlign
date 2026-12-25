@@ -310,6 +310,9 @@ namespace OAA::TestScene
 				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_scene));
 				return;
 			}
+			// stay on the scene asked for: a scene started on furniture runs in auto mode, which
+			// navigates away again after a few seconds
+			SexLab::CallPapyrusStatic("OThread", "StopAutoMode", RE::MakeFunctionArguments(int32_t(kPlayerThread)));
 			const bool warped = SexLab::CallPapyrusStatic("OThread", "WarpTo", RE::MakeFunctionArguments(int32_t(kPlayerThread), RE::BSFixedString(a_scene), false));
 			const bool stopped = a_thenStop && warped && SexLab::CallPapyrusStatic("OThread", "Stop", RE::MakeFunctionArguments(int32_t(kPlayerThread)));
 			logger::info("test scene: Papyrus OThread.WarpTo(0, '{}') {}{}", a_scene, warped ? "dispatched" : "failed",

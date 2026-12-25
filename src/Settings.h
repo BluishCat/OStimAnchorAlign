@@ -91,7 +91,7 @@ namespace OAA
 		bool ppaPenisBase = true;    // with PPA loaded: the "penis" anchor is GenitalsBase (PPA bends Genitals01 and up)
 		bool furniture = true;          // align OStim scenes on furniture (beds, chairs, tables ...)
 		int surfaceProbe = 1;           // measure the surface under the body: 0 = never, 1 = furniture scenes, 2 = every scene
-		float restHeight = 14.0f;       // pelvis/chest this close (x scale) above a raised surface = sitting/lying on it
+		float restHeight = 14.0f;       // pelvis/chest this close (at the animation's reference height) above a raised surface = sitting/lying on it
 		float bodyClearance = 6.0f;     // pelvis/chest bone at least this far (x scale) above the surface, or the body is lifted
 		float kneeClearance = 3.0f;     // ... knee bone of a kneeling actor
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
