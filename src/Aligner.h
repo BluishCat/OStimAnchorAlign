@@ -3,7 +3,7 @@
 #include "Anchors.h"
 #include "NSTBridge.h"
 #include "Settings.h"
-#include "LegIK.h"
+#include "BipedRig.h"
 #include "VRPlayerPlacement.h"
 
 #include <unordered_set>
@@ -109,6 +109,7 @@ namespace OAA
 				std::string name;
 				float height = 1.0f;
 				bool creature = false;
+				bool fixedCreature = false;
 				bool player = false;
 				std::string pose;  // standing / kneeling / lying / lifted
 				RE::NiPoint3 offset{};
@@ -232,7 +233,13 @@ namespace OAA
 			bool isPlayer = false;
 			bool vrPlayer = false;        // the player in Skyrim VR: measured from the visible skeleton
 			RE::NiPoint3 base{};          // world base of the actor: its 3D root, or "NPC Root" for the VR player
-			bool creature = false;        // non-human skeleton/race: never moved, the reference of the scene
+			bool creature = false;        // non-human skeleton/race: never moved, the reference of the scene, unless it has a biped rig
+			std::shared_ptr<const BipedRig> rig;  // [Creatures] bBipedIK: resolved biped bone names (null = human, or a fixed creature)
+			float unscaledLegLength = 0.0f;
+			std::array<float, 2> ankleZ{}, toeZ{};
+			bool bipedArmLogged = false, bipedNeckLogged = false;
+			const BipedRig& Bones() const { return rig ? *rig : BipedRig::Human(); }
+			bool FixedCreature() const { return creature && !rig; }
 			std::string race;             // race editor ID (log)
 			float supportHeight = 0.0f;  // lowest foot/calf bone above the actor's base
 			bool grounded = true;
@@ -358,6 +365,8 @@ namespace OAA
 			std::string carryPairs;
 			int32_t carryCarrier = -1, carryCarried = -1;  // carry fallback active this frame: the carrier's hands hold the carried body (arm IK)  // carry fallback: carrier arm bone -> nearest carried bone (log)  // carry fallback last logged: carried * 8 + carrier, -1 = off
 			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment
+			std::vector<std::string_view> candidateReason;
+			std::vector<float> beyondReach;
 			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
 			std::vector<std::string> furnitureTypes;  // OStim furniture type chain, empty = none
 			std::string furnitureMatched;              // anchors.json entry used (log)
@@ -427,11 +436,12 @@ namespace OAA
 		bool _neckLogged = false;
 		const std::vector<RE::NiPointer<RE::NiAVObject>>& HandTargets(ActorState& a_actor, const std::string& a_name);
 		bool _armLogged = false;
-		void SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const LegIK::Spread* a_spread = nullptr);
+		void SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const std::shared_ptr<const BipedRig>& a_rig, const LegIK::Spread* a_spread = nullptr);
 		void ClearIK(RE::FormID a_id);
 
 		struct IKEntry
 		{
+			std::shared_ptr<const BipedRig> rig;
 			RE::NiPoint3 offsetLocal{};
 			bool kneel = false;    // IK mode used last time
 			bool applied = false;  // the anim hook bent the legs at least once for this request

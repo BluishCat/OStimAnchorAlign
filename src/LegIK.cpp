@@ -33,10 +33,6 @@ namespace OAA::LegIK
 	namespace
 	{
 
-		struct LegNames
-		{
-			RE::BSFixedString thigh, calf, foot, toe;
-		};
 		const std::array<LegNames, 2> kLegs{ LegNames{ "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]", "NPC L Toe0 [LToe]" },
 			LegNames{ "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]", "NPC R Toe0 [RToe]" } };
 
@@ -170,14 +166,14 @@ namespace OAA::LegIK
 		RE::NiPoint3 Flat(const RE::NiPoint3& v) { return { v.x, v.y, 0.0f }; }
 
 		// common outward foot shift for both legs (see Spread); a_side[leg] receives the outward direction
-		float SolveSpread(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetWorld, const Spread& a_cfg, std::array<RE::NiPoint3, 2>& a_side, Result& a_result)
+		float SolveSpread(const LegPair& legs, RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetWorld, const Spread& a_cfg, std::array<RE::NiPoint3, 2>& a_side, Result& a_result)
 		{
 			std::array<RE::NiPoint3, 2> H{}, F{};
 			std::array<float, 2> L{};
-			for (size_t leg = 0; leg < kLegs.size(); ++leg) {
-				const auto thigh = a_root->GetObjectByName(kLegs[leg].thigh);
-				const auto calf = a_root->GetObjectByName(kLegs[leg].calf);
-				const auto foot = a_root->GetObjectByName(kLegs[leg].foot);
+			for (size_t leg = 0; leg < legs.size(); ++leg) {
+				const auto thigh = a_root->GetObjectByName(legs[leg].thigh);
+				const auto calf = a_root->GetObjectByName(legs[leg].calf);
+				const auto foot = a_root->GetObjectByName(legs[leg].foot);
 				if (!thigh || !calf || !foot || !IsAncestor(thigh, calf) || !IsAncestor(calf, foot)) {
 					return 0.0f;
 				}
@@ -268,8 +264,11 @@ namespace OAA::LegIK
 		}
 	}
 
-	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo, const Spread* a_spread)
+	const LegPair& DefaultLegs() { return kLegs; }
+
+	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo, const Spread* a_spread, const LegPair* a_legs)
 	{
+		const auto& legs = a_legs ? *a_legs : kLegs;
 		Result result;
 		if (!a_root) {
 			return result;
@@ -290,17 +289,17 @@ namespace OAA::LegIK
 		std::array<RE::NiPoint3, 2> side{};
 		float spread = 0.0f;
 		if (a_spread && a_mode == Mode::kStand && a_spread->share > 0.0f) {
-			spread = SolveSpread(a_root, offsetWorld, *a_spread, side, result);
+			spread = SolveSpread(legs, a_root, offsetWorld, *a_spread, side, result);
 			if (!std::isfinite(spread)) {
 				spread = 0.0f;
 			}
 		}
 		result.spread = spread;
 
-		for (size_t leg = 0; leg < kLegs.size(); ++leg) {
-			const auto thigh = a_root->GetObjectByName(kLegs[leg].thigh);
-			const auto calf = a_root->GetObjectByName(kLegs[leg].calf);
-			const auto foot = a_root->GetObjectByName(kLegs[leg].foot);
+		for (size_t leg = 0; leg < legs.size(); ++leg) {
+			const auto thigh = a_root->GetObjectByName(legs[leg].thigh);
+			const auto calf = a_root->GetObjectByName(legs[leg].calf);
+			const auto foot = a_root->GetObjectByName(legs[leg].foot);
 			if (!thigh || !calf || !foot || !thigh->parent || !calf->parent || !foot->parent || !IsAncestor(thigh, calf) || !IsAncestor(calf, foot)) {
 				if (a_failInfo && a_failInfo->empty()) {
 					*a_failInfo = std::format("thigh={} calf={} foot={}; foot chain: {}", thigh != nullptr, calf != nullptr, foot != nullptr,
@@ -354,7 +353,7 @@ namespace OAA::LegIK
 			const auto bendAnim = (K - H) - u0 * (K - H).Dot(u0);
 			RE::NiPoint3 hint = forward;
 			bool toeHint = false;  // the actor root's facing is only a guess (OStim can turn the skeleton away from it)
-			if (const auto toe = a_root->GetObjectByName(kLegs[leg].toe); toe && IsAncestor(foot, toe)) {
+			if (const auto toe = legs[leg].toe.empty() ? nullptr : a_root->GetObjectByName(legs[leg].toe); toe && IsAncestor(foot, toe)) {
 				if (const auto t = toe->world.translate - F; Len(t) > 0.5f) {
 					hint = Norm(t);
 					toeHint = true;
@@ -553,13 +552,14 @@ namespace OAA::LegIK
 		return cap < 0.0f ? cap : std::min(cap, lo + a_liftMax);
 	}
 
-	float LegExtendCapacity(RE::NiAVObject* a_root, float a_reach, std::string* a_info)
+	float LegExtendCapacity(RE::NiAVObject* a_root, float a_reach, std::string* a_info, const LegPair* a_legs)
 	{
+		const auto& legs = a_legs ? *a_legs : kLegs;
 		float cap = -1.0f;
 		if (!a_root) {
 			return 0.0f;
 		}
-		for (const auto& leg : kLegs) {
+		for (const auto& leg : legs) {
 			const auto thigh = a_root->GetObjectByName(leg.thigh);
 			const auto calf = a_root->GetObjectByName(leg.calf);
 			const auto foot = a_root->GetObjectByName(leg.foot);
@@ -577,7 +577,7 @@ namespace OAA::LegIK
 			const float e = std::max(0.0f, std::sqrt(L * L - flat2) - w.z);
 			if (a_info) {
 				const auto u = Norm(H - K), l = Norm(A - K);
-				*a_info += std::format(" {}: knee {:.0f} deg, hip-ankle {:.1f} of {:.1f} (rise {:.1f})", &leg == &kLegs[0] ? "L" : "R",
+				*a_info += std::format(" {}: knee {:.0f} deg, hip-ankle {:.1f} of {:.1f} (rise {:.1f})", &leg == &legs[0] ? "L" : "R",
 					std::acos(std::clamp(u.Dot(l), -1.0f, 1.0f)) * 57.2958f, Len(w), L / a_reach, e);
 			}
 			cap = cap < 0.0f ? e : std::min(cap, e);

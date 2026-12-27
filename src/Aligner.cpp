@@ -22,12 +22,7 @@ namespace OAA
 		constexpr float kTipLegReach = 0.998f;  // knees straighten up to this share of the full leg length
 		constexpr float kTipFootLift = 1.5f;    // the foot that can't pitch as far may leave the floor this much (x scale)
 
-		const std::array<RE::BSFixedString, 4> kSupportBones{ RE::BSFixedString{ "NPC L Foot [Lft ]" }, RE::BSFixedString{ "NPC R Foot [Rft ]" },
-			RE::BSFixedString{ "NPC L Calf [LClf]" }, RE::BSFixedString{ "NPC R Calf [RClf]" } };
-		const RE::BSFixedString kThighL{ "NPC L Thigh [LThg]" };
-		const RE::BSFixedString kPelvis{ "NPC Pelvis [Pelv]" };
-		const RE::BSFixedString kSpine2{ "NPC Spine2 [Spn2]" };
-		// probed bones: kSupportBones (0-3), then pelvis (4) and chest (5)
+		// probed bones: the rig's support bones (feet 0-1, calves 2-3), then pelvis (4) and chest (5)
 		constexpr size_t kProbePelvis = 4, kProbeChest = 5;
 
 		// Some meshes (the vanilla male body's forearms, vanilla hands' fingers, many vanilla outfits)
@@ -578,6 +573,8 @@ namespace OAA
 		state.picked.clear();
 		state.pickNotes.clear();
 		state.pickedLast.clear();
+		state.candidateReason.clear();
+		state.beyondReach.clear();
 		state.carryLogged = -1;
 		state.holdLogged = -1;
 		const auto count = static_cast<int32_t>(state.actors.size());
@@ -678,8 +675,9 @@ namespace OAA
 				x.name = a.name.empty() ? std::format("{:08X}", a.formID) : a.name;
 				x.height = a.height;
 				x.creature = a.creature;
+				x.fixedCreature = a.FixedCreature();
 				x.player = a.isPlayer;
-				x.pose = a.creature ? "creature" : a.lying ? "lying" : a.kneeling ? "kneeling" : a.grounded ? "standing" : "lifted";
+				x.pose = a.FixedCreature() ? "creature" : a.lying ? "lying" : a.kneeling ? "kneeling" : a.grounded ? "standing" : "lifted";
 				x.offset = a.currentWorld;
 				x.role = t.Role(i);
 				x.noArms = t.NoArms(i);
@@ -951,21 +949,21 @@ namespace OAA
 
 	void Aligner::UpdateNecks(ThreadState& a_state, float a_delta)
 	{
-		static const std::array<RE::BSFixedString, 2> kNeck{ RE::BSFixedString{ "NPC Neck [Neck]" }, RE::BSFixedString{ "NPC Head [Head]" } };
+
 		const auto& cfg = a_state.settings;
 		const bool active = cfg.enabled && cfg.neckIK && !IsPaused() && !a_state.off;
 		const size_t n = a_state.actors.size();
 
 		// 1. undo last frame's edit where the animation didn't overwrite it, and remember the pose
 		for (auto& a : a_state.actors) {
-			if (a.creature || !a.root) {
+			if (a.FixedCreature() || !a.root) {
 				continue;
 			}
 			auto& nk = a.neck;
 			if (!nk.resolved) {
 				nk.resolved = true;
-				auto neck = a.root->GetObjectByName(kNeck[0]);
-				auto head = a.root->GetObjectByName(kNeck[1]);
+				auto neck = a.root->GetObjectByName(a.Bones().neck);
+				auto head = a.root->GetObjectByName(a.Bones().head);
 				if (neck && head && neck->parent && head->parent && LegIK::IsAncestorOf(neck, head)) {
 					nk.bones[0].reset(neck);
 					nk.bones[1].reset(head);
@@ -1003,7 +1001,7 @@ namespace OAA
 				return false;
 			}
 			const auto head = nk.bones[1]->world.translate;
-			if (const auto pelvis = a.root->GetObjectByName(kPelvis)) {
+			if (const auto pelvis = a.root->GetObjectByName(a.Bones().pelvis)) {
 				nk.torsoRise = (head.z - pelvis->world.translate.z) / a.height;
 			}
 			if (nk.mouth.get() != nk.bones[1].get()) {  // the mouth node sits in front of the face
@@ -1032,7 +1030,7 @@ namespace OAA
 		};
 		auto eligible = [&](size_t i) {
 			const auto& a = a_state.actors[i];
-			return !a.creature && a.neck.mouth && a.neck.bones[0] && (!a.vrPlayer || cfg.vrMovePlayer) && !headResting(a);
+			return !a.FixedCreature() && a.neck.mouth && a.neck.bones[0] && (!a.vrPlayer || cfg.vrMovePlayer) && !headResting(a);
 		};
 
 		// 2. per actor: the nearest mouth rule in use this stage (in reference space) and the move of
@@ -1109,7 +1107,7 @@ namespace OAA
 		for (size_t i = 0; i < n; ++i) {
 			auto& A = a_state.actors[i];
 			auto& nk = A.neck;
-			if (A.creature || !nk.mouth || !nk.bones[0]) {
+			if (A.FixedCreature() || !nk.mouth || !nk.bones[0]) {
 				continue;
 			}
 			const float reach = cfg.neckReach * A.height;
@@ -1154,8 +1152,9 @@ namespace OAA
 			}
 			nk.written = true;
 			nk.angle = total;
-			if (!_neckLogged) {
-				_neckLogged = true;
+			auto& logged = A.rig ? A.bipedNeckLogged : _neckLogged;
+			if (!logged) {
+				logged = true;
 				logger::info("neck IK applied for the first time (actor {:08X}, rule '{}', shift {:.1f}, turn {:.0f} deg, remaining error {:.2f})", A.formID,
 					nk.target, (goal - mouth).Length(), total * 57.3f, nk.lastError);
 			}
@@ -1172,7 +1171,7 @@ namespace OAA
 			if (auto it = a_map.find(a_name); it != a_map.end()) {
 				for (const auto& group : it->second) {
 					for (const auto& name : group) {
-						if (auto obj = a_actor.root->GetObjectByName(RE::BSFixedString(name))) {
+						if (auto obj = BipedRig::Slot(a_actor.root, a_actor.rig.get(), name)) {
 							found.emplace_back(obj);
 						}
 					}
@@ -1240,10 +1239,12 @@ namespace OAA
 			a_actor.probed = false;
 			return;
 		}
-		static const std::array<RE::BSFixedString, 2> kBody{ kPelvis, kSpine2 };
+
 		const float h = a_actor.height;
 		for (size_t k = 0; k < a_actor.surface.size(); ++k) {
-			const auto bone = a_actor.root->GetObjectByName(k < 4 ? kSupportBones[k] : kBody[k - 4]);
+			const auto& bones = a_actor.Bones();
+			const auto& name = k < kProbePelvis ? bones.Support(k) : k == kProbePelvis ? bones.pelvis : bones.chest;
+			const auto bone = a_actor.root->GetObjectByName(name);
 			if (!bone) {
 				continue;
 			}
@@ -1308,10 +1309,15 @@ namespace OAA
 		a_actor.writtenNodeLocal = {};
 	}
 
-	void Aligner::SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const LegIK::Spread* a_spread)
+	void Aligner::SetIK(RE::FormID a_id, const RE::NiPoint3& a_offsetLocal, bool a_kneel, const std::shared_ptr<const BipedRig>& a_rig, const LegIK::Spread* a_spread)
 	{
 		std::scoped_lock lock(_ikLock);
 		auto& e = _ik[a_id];
+		if (e.rig != a_rig) {
+			ReleaseLegs(e);
+			e.poseRoot.reset();
+			e.rig = a_rig;
+		}
 		if (e.kneel != a_kneel) {
 			e.applied = false;
 			e.calf.reset();
@@ -1404,8 +1410,15 @@ namespace OAA
 			static const std::array<RE::BSFixedString, 6> names{
 				"NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]",
 				"NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" };
-			for (size_t i = 0; i < names.size(); ++i)
-				e.bones[i].reset(root->GetObjectByName(names[i]));
+			for (size_t i = 0; i < names.size(); ++i) {
+				const auto& name = names[i];
+				if (e.rig) {
+					const auto& leg = e.rig->legs[i / 3];
+					e.bones[i].reset(root->GetObjectByName(i % 3 == 0 ? leg.thigh : i % 3 == 1 ? leg.calf : leg.foot));
+				} else {
+					e.bones[i].reset(root->GetObjectByName(name));
+				}
+			}
 		}
 		ReleaseLegs(e);
 		for (size_t i = 0; i < e.bones.size(); ++i)
@@ -1417,7 +1430,7 @@ namespace OAA
 		e.request.prev = e.spread;
 		std::string failInfo;
 		const auto r = LegIK::Apply(root, e.offsetLocal, e.kneel ? LegIK::Mode::kKneel : LegIK::Mode::kStand,
-			e.failLogged ? nullptr : &failInfo, e.request.share > 0.0f ? &e.request : nullptr);
+			e.failLogged ? nullptr : &failInfo, e.request.share > 0.0f ? &e.request : nullptr, e.rig ? &e.rig->legs : nullptr);
 		(r.applied ? _postApplied : _postFailed).fetch_add(1, std::memory_order_relaxed);
 		if (r.applied && !e.logged) {
 			e.logged = true;
@@ -1615,10 +1628,6 @@ namespace OAA
 
 	void Aligner::UpdateArms(ThreadState& a_state, float a_delta)
 	{
-		static const std::array<std::array<RE::BSFixedString, 3>, 2> kArms{ std::array<RE::BSFixedString, 3>{ "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" },
-			std::array<RE::BSFixedString, 3>{ "NPC R UpperArm [RUar]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]" } };
-
-		static const std::array<RE::BSFixedString, 2> kFingers{ RE::BSFixedString{ "NPC L Finger20 [LF20]" }, RE::BSFixedString{ "NPC R Finger20 [RF20]" } };
 		// contact point = middle of the palm (between the wrist and the middle-finger knuckle); the
 		// wrist bone itself sits behind the palm, so aiming it would put the fingers past the target
 		auto palm = [](const ArmState& a_arm) {
@@ -1630,15 +1639,18 @@ namespace OAA
 		const size_t n = a_state.actors.size();
 
 		// 1. undo last frame's edit where the animation didn't overwrite it, and remember the pose
-		static const std::array<RE::BSFixedString, 2> kSpine{ RE::BSFixedString{ "NPC Spine1 [Spn1]" }, RE::BSFixedString{ "NPC Spine2 [Spn2]" } };
+
 		for (auto& a : a_state.actors) {
-			if (a.creature) {
-				continue;  // creature limbs are never bent
+			if (a.FixedCreature()) {
+				continue;  // fixed creature limbs are never bent
 			}
 			if (!a.spine.resolved) {
 				a.spine.resolved = true;
 				for (size_t b = 0; b < 2; ++b) {
-					if (auto n = a.root->GetObjectByName(kSpine[b]); n && n->parent) {
+					const auto& name = a.Bones().spine[b];
+					if (name.empty())
+						continue;
+					if (auto n = a.root->GetObjectByName(name); n && n->parent) {
 						a.spine.bones[b].reset(n);
 					}
 				}
@@ -1653,14 +1665,19 @@ namespace OAA
 				auto& arm = a.arms[k];
 				if (!arm.resolved) {
 					arm.resolved = true;
-					auto u = a.root->GetObjectByName(kArms[k][0]);
-					auto l = a.root->GetObjectByName(kArms[k][1]);
-					auto e = a.root->GetObjectByName(kArms[k][2]);
+					const auto& armNames = a.Bones().arms[k];
+					if (armNames[0].empty() || armNames[1].empty() || armNames[2].empty())
+						continue;
+					auto u = a.root->GetObjectByName(armNames[0]);
+					auto l = a.root->GetObjectByName(armNames[1]);
+					auto e = a.root->GetObjectByName(armNames[2]);
 					if (u && l && e && u->parent && l->parent && e->parent && LegIK::IsAncestorOf(u, l) && LegIK::IsAncestorOf(l, e)) {
 						arm.upper.reset(u);
 						arm.lower.reset(l);
 						arm.end.reset(e);
-						if (auto f = a.root->GetObjectByName(kFingers[k]); f && LegIK::IsAncestorOf(e, f)) {
+						const auto& finger = a.Bones().fingers[k];
+						auto f = finger.empty() ? nullptr : a.root->GetObjectByName(finger);
+						if (f && LegIK::IsAncestorOf(e, f)) {
 							arm.finger.reset(f);
 						}
 					}
@@ -1718,13 +1735,17 @@ namespace OAA
 		const float alpha = cfg.handSmoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.handSmoothSeconds);
 		for (size_t i = 0; i < n; ++i) {
 			auto& A = a_state.actors[i];
-			if (A.creature || (A.vrPlayer && !cfg.vrMovePlayer)) {
+			if (A.FixedCreature() || (A.vrPlayer && !cfg.vrMovePlayer)) {
 				continue;
 			}
+			const bool report = cfg.verbose && A.rig && !a_state.sampleLogged && cfg.mode == Mode::kStage &&
+				a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds;
 			const auto down = A.root->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -1.0f };
 			for (size_t k = 0; k < 2; ++k) {
 				auto& arm = A.arms[k];
 				if (!arm.upper) {
+					if (report)
+						logger::info("biped {:08X} arm {}: missing chain", A.formID, k ? "R" : "L");
 					continue;
 				}
 				const auto handPos = palm(arm);
@@ -1799,6 +1820,13 @@ namespace OAA
 					arm.engaged = false;
 				} else if (carrying || best < reach) {
 					arm.engaged = true;
+				}
+				if (report) {
+					const bool rule = std::any_of(a_state.handRules.begin(), a_state.handRules.end(), [i](const auto& h) { return h.a == static_cast<int32_t>(i); });
+					const char* reason = !active || a_state.NoArms(i) ? "disabled" : arm.unsafeSkin ? "skin blocked" :
+						!target ? (rule ? "no target bone" : "no hand rule") : arm.engaged ? "engaged" : "out of reach";
+					logger::info("biped {:08X} arm {}: {}, palm='{}', target='{}', gap={:.2f}, reach={:.2f}", A.formID,
+						k ? "R" : "L", reason, arm.finger ? arm.finger->name.c_str() : "wrist", target ? *target : "-", target ? best : -1.0f, reach);
 				}
 				const float wanted = arm.engaged ? 1.0f : 0.0f;
 				auto raw = desired - handPos;
@@ -1933,9 +1961,11 @@ namespace OAA
 			arm.wroteL = arm.lower->local.rotate;
 			arm.wroteE = arm.end->local.rotate;
 			arm.written = true;
-			if (!_armLogged) {
-				_armLogged = true;
-				logger::info("arm IK applied for the first time (target '{}', shift {:.1f}, remaining error {:.2f})", *j.target,
+			auto& owner = a_state.actors[j.owner];
+			auto& logged = owner.rig ? owner.bipedArmLogged : _armLogged;
+			if (!logged) {
+				logged = true;
+				logger::info("arm IK applied for the first time (actor {:08X}, target '{}', shift {:.1f}, remaining error {:.2f})", owner.formID, *j.target,
 					(j.desired - j.handPos).Length(), arm.lastError);
 			}
 		}
@@ -1953,7 +1983,7 @@ namespace OAA
 			}
 			if (auto bit = a_map.find(a_key); bit != a_map.end()) {
 				for (const auto& name : bit->second) {
-					if (auto obj = a_actor.root->GetObjectByName(RE::BSFixedString(name))) {
+					if (auto obj = BipedRig::Slot(a_actor.root, a_actor.rig.get(), name)) {
 						found = obj;
 						break;
 					}
@@ -1971,7 +2001,7 @@ namespace OAA
 		}
 		scan(a_anchors.bones, a_anchor);
 		if (a_actor.creature) {
-			// a creature is the fixed reference of its scene: any bone near the part will do
+			// creature skeletons: any bone near the part will do
 			scan(a_anchors.creatureBones, "fallback"s);
 		}
 		a_actor.boneCache[a_anchor] = RE::NiPointer<RE::NiAVObject>(found);
@@ -2347,6 +2377,7 @@ namespace OAA
 		// --- 1. resolve actors and skeleton nodes ---
 		float hMin = 1e9f, hMax = -1e9f;
 		bool anyCreature = false;
+		bool anyBiped = false;
 		for (size_t ai = 0; ai < n; ++ai) {
 			auto& a = a_state.actors[ai];
 			const auto actor = a.handle.get();
@@ -2372,6 +2403,7 @@ namespace OAA
 			if (fresh) {
 				// 3D was (re)loaded: start from scratch on the new skeleton
 				a.vrPlacement.Release();
+				a.neck = NeckState{};
 				a.npcNode.reset(npc);
 				a.boneCache.clear();
 				a.targetCache.clear();
@@ -2471,6 +2503,8 @@ namespace OAA
 			}
 			if (fresh) {
 				a.creature = IsCreature(actor.get(), _anchors, a.race);
+				a.rig = a.creature && cfg.creatures && cfg.bipedIK && !a.isPlayer ? BipedRig::Resolve(root) : nullptr;
+				a.unscaledLegLength = 0.0f;
 				if (a.creature) {
 					logger::info("thread {} actor {} ({:08X}) is a creature: race '{}', skeleton scale {:.3f}, root '{}'", a_state.threadID, ai, a.formID,
 						a.race, a.measuredHeight, root->name.c_str());
@@ -2480,7 +2514,11 @@ namespace OAA
 			}
 			if (a.creature) {
 				anyCreature = true;
-				a.sceneScale = 1.0f;  // the creature is the reference of the scene
+				anyBiped |= static_cast<bool>(a.rig);
+				// Retry if the skeleton was not posed yet on scene entry.
+				if (a.rig && a.unscaledLegLength == 0.0f)
+					a.unscaledLegLength = a.rig->LegLength(root) / a.measuredHeight;
+				a.sceneScale = 1.0f;  // creatures are animated at their reference size
 				if (cfg.creatureHeight == 0) {
 					a.height = 1.0f;
 				}
@@ -2489,7 +2527,7 @@ namespace OAA
 			// (a direct offset in NPC Root is gone once the animation rewrote the node this frame)
 			const bool ownInPlace = a.staged || (a.written && a.writeNode && Near(a.writeNode->local.translate, a.lastWritten));
 			a.prevWorld = stage.VecToStage((ownInPlace ? (a.parent->world.rotate * a.appliedLocal) * a.parent->world.scale : RE::NiPoint3{}) + vrOffset);
-			if (a.creature) {
+			if (a.FixedCreature()) {
 				// the creature is the reference of the scene: never moved, no heels, no IK
 				a.heelWorld = {};
 				a.restoreLocal = 0.0f;
@@ -2517,10 +2555,10 @@ namespace OAA
 					baseLocal = {};  // nothing, or not a heel offset
 				}
 			}
-			if (cfg.heelAware && !a.vrPlayer) {  // the VR player's base (skeleton root) already carries the heel
+			if (cfg.heelAware && !a.creature && !a.vrPlayer) {  // the VR player's base (skeleton root) already carries the heel
 				a.heelWorld = (a.parent->world.rotate * baseLocal) * a.parent->world.scale;
 			}
-			if (--a.shoeTimer <= 0) {
+			if (!a.creature && --a.shoeTimer <= 0) {
 				a.shoeTimer = 30;
 				a.shoeHeel = ShoeHeel(actor.get());
 			}
@@ -2565,14 +2603,30 @@ namespace OAA
 			float kneeZ = 1e9f, kneeAbs = 1e9f, kneeFloor = baseZ;
 			std::array<float, 4> legAbs;
 			legAbs.fill(std::numeric_limits<float>::quiet_NaN());
-			for (size_t bi = 0; bi < kSupportBones.size(); ++bi) {
-				if (auto bone = root->GetObjectByName(kSupportBones[bi])) {
+			for (size_t bi = 0; bi < kProbePelvis; ++bi) {
+				if (auto bone = root->GetObjectByName(a.Bones().Support(bi))) {
 					const bool isFoot = bi < 2;
 					// planted bones sit where the IK put them: animated pose + the lift share
 					const float drop = (planted && isFoot) ? a.ikLift + a.footRaiseApplied : (plantedKnees && !isFoot) ? a.ikLift : a.prevWorld.z;
 					legAbs[bi] = SP(bone).z - drop;
 					const float z = legAbs[bi] - floorAt(bi);
-					a.supportHeight = std::min(a.supportHeight, z);
+					// A digitigrade foot can be planted even when its ankle is high.
+					// Keep the ankle for the IK solver and use the toe only for contact.
+					float support = z;
+					if (isFoot && a.rig) {
+						a.ankleZ[bi] = z;
+						a.toeZ[bi] = std::numeric_limits<float>::quiet_NaN();
+						const auto& name = a.rig->legs[bi].toe;
+						if (!name.empty()) {
+							if (auto toe = root->GetObjectByName(name)) {
+								const float toeZ = SP(toe).z - drop - floorAt(bi);
+								a.toeZ[bi] = toeZ;
+								if (std::isfinite(toeZ))
+									support = std::min(z, toeZ + 0.4f * cfg.groundedHeight * a.height);
+							}
+						}
+					}
+					a.supportHeight = std::min(a.supportHeight, support);
 					if (!isFoot && z < kneeZ) {
 						kneeZ = z;
 						kneeAbs = legAbs[bi];
@@ -2617,7 +2671,7 @@ namespace OAA
 					const float bottom = baseZ - 15.0f * a.height;
 					for (size_t k = 0; k < 2; ++k) {
 						a.footFloor[k] = std::numeric_limits<float>::quiet_NaN();
-						const auto bone = root->GetObjectByName(kSupportBones[k]);
+						const auto bone = root->GetObjectByName(a.Bones().Support(k));
 						if (!world || !bone || std::isnan(legAbs[k])) {
 							continue;
 						}
@@ -2669,7 +2723,7 @@ namespace OAA
 					const float bottom = baseZ - std::min(a.raised, 30.0f * a.height) - 3.0f;
 					for (size_t k = 0; k < 2; ++k) {
 						a.footBelow[k] = std::numeric_limits<float>::quiet_NaN();
-						const auto bone = root->GetObjectByName(kSupportBones[k]);
+						const auto bone = root->GetObjectByName(a.Bones().Support(k));
 						if (!world || !bone || std::isnan(legAbs[k])) {
 							continue;
 						}
@@ -2700,11 +2754,11 @@ namespace OAA
 			// lying / sitting on the floor: pelvis or chest near the floor. Such an actor can neither
 			// bend down nor rise, whatever the legs do (legs up on a partner's shoulders, etc.)
 			float pelvisZ = 1e9f, chestZ = 1e9f, pelvisAbs = std::numeric_limits<float>::quiet_NaN(), chestAbs = pelvisAbs;
-			if (const auto b = root->GetObjectByName(kPelvis)) {
+			if (const auto b = root->GetObjectByName(a.Bones().pelvis)) {
 				pelvisAbs = SP(b).z - a.prevWorld.z;
 				pelvisZ = pelvisAbs - baseZ;
 			}
-			if (const auto b = root->GetObjectByName(kSpine2)) {
+			if (const auto b = root->GetObjectByName(a.Bones().chest)) {
 				chestAbs = SP(b).z - a.prevWorld.z;
 				chestZ = chestAbs - baseZ;
 			}
@@ -2723,7 +2777,7 @@ namespace OAA
 				return !std::isnan(s) && !std::isnan(a_abs) && s > baseZ + 5.0f && atRef(a_abs) - s < cfg.restHeight;
 			};
 			a.pelvisRests = restsOn(kProbePelvis, pelvisAbs);
-			if (const auto b = root->GetObjectByName(kPelvis)) {
+			if (const auto b = root->GetObjectByName(a.Bones().pelvis)) {
 				a.pelvisRef = SP(b) - a.prevWorld;
 				a.pelvisRef.z = atRef(pelvisAbs);
 			}
@@ -2765,11 +2819,11 @@ namespace OAA
 			// (not lying, not on all fours)
 			a.kneelRiseMax = 0.0f;
 			bool kneelNow = false;
-			if (const auto thighL = root->GetObjectByName(kThighL)) {
+			if (const auto thighL = root->GetObjectByName(a.Bones().legs[0].thigh)) {
 				const float hipAbs = SP(thighL).z - a.prevWorld.z;
 				const float hipZ = hipAbs - kneeFloor;  // above the surface the knees are on
 				kneelNow = a.grounded && !a.lying && torsoUpright && kneeZ < cfg.kneelHeight * a.height && hipZ > cfg.kneelMinHipHeight * a.height;
-				if (const auto calfL = root->GetObjectByName(kSupportBones[2]); calfL && kneeAbs < 1e8f) {
+				if (const auto calfL = root->GetObjectByName(a.Bones().Support(2)); calfL && kneeAbs < 1e8f) {
 					const float thighLen = (calfL->world.translate - thighL->world.translate).Length();
 					a.kneelRiseMax = std::clamp(0.8f * thighLen - (hipAbs - kneeAbs), 0.0f, cfg.maxKneelRise * a.height);
 				}
@@ -2818,7 +2872,7 @@ namespace OAA
 			if (a.probed) {
 				auto rel = [&](float v) { return std::isnan(v) || v > 1e8f ? "-"s : std::format("{:+.1f}", v - baseZ); };
 				float hipRel = std::numeric_limits<float>::quiet_NaN();
-				if (const auto t = root->GetObjectByName(kThighL)) {
+				if (const auto t = root->GetObjectByName(a.Bones().legs[0].thigh)) {
 					hipRel = SP(t).z - a.prevWorld.z;
 				}
 				a.heights = std::format("{}pelvis{} chest{} hip{} knee{} feet{}/{} kneeSurface{}", a.onLap ? "on a partner's lap, " : "", rel(pelvisAbs), rel(chestAbs), rel(hipRel), rel(kneeAbs),
@@ -2980,14 +3034,13 @@ namespace OAA
 		{
 			size_t rel;
 			size_t ci;
-			float dist;
+			float dist, referenceGap, sceneGap;
 		};
 		std::vector<Cand> cands;
-		std::vector<std::pair<int32_t, size_t>> relInfo;  // group, constraint index
 		std::string notes;  // candidates not used and why (settled log)
 		float nearest = std::numeric_limits<float>::max();  // smallest horizontal distance of any rule's two parts at reference height
 		// error = actual position - where the bone would be at reference height without heels
-		auto err = [&](const ActorState& s, RE::NiAVObject* bone) {
+		auto err = [&](const ActorState& s, const RE::NiPoint3& pos) {
 			const bool scaled = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff;
 			const bool heeled = s.heelWorld.SqrLength() > 0.0f;
 			if (!scaled && !heeled) {
@@ -2995,8 +3048,59 @@ namespace OAA
 			}
 			const float h = scaled ? s.RefRatio() : 1.0f;
 			// prevWorld removed everything we wrote; the heel we restore is part of the pose again
-			const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
+			const auto rel = pos - s.prevWorld - s.base + s.restoreWorld;
 			return rel - (rel - s.heelWorld) / h;
+		};
+		const bool logCandidates = anyBiped && cfg.verbose;
+		if (logCandidates && a_state.candidateReason.size() != a_state.constraints.size())
+			a_state.candidateReason.assign(a_state.constraints.size(), std::string_view{});
+		if (anyBiped && a_state.beyondReach.size() != a_state.constraints.size())
+			a_state.beyondReach.assign(a_state.constraints.size(), 0.0f);
+		const bool periodic = logCandidates && !_gamePaused && a_delta > 0.0f &&
+			(std::floor(a_state.timer + a_delta) > std::floor(a_state.timer) ||
+			(a_state.timer < cfg.settleSeconds && a_state.timer + a_delta >= cfg.settleSeconds) ||
+			(a_state.timer < cfg.settleSeconds + cfg.sampleSeconds && a_state.timer + a_delta >= cfg.settleSeconds + cfg.sampleSeconds));
+		auto referenceScale = [&](const ActorState& s) {
+			return std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
+		};
+		auto refPos = [&](const ActorState& s, const RE::NiPoint3& pos) {
+			const float h = referenceScale(s);
+			const auto rel = pos - s.prevWorld - s.base + s.restoreWorld;
+			return (rel - s.heelWorld) / h;
+		};
+		// Measure reach in the same space as the anchor gap. The cap limits oversized custom rigs.
+		auto scaledReach = [&](const ActorState& a) {
+			if (!a.rig) return 0.0f;
+			const float length = a.unscaledLegLength * a.measuredHeight / referenceScale(a);
+			return std::isfinite(length) ? std::min(55.0f, length * 0.4f) : 0.0f;
+		};
+		if (anyBiped && !_gamePaused && a_delta > 0.0f && a_state.timer == 0.0f) {
+			for (const auto& a : a_state.actors)
+				if (a.rig)
+					logger::info("biped {:08X} '{}' legLength={:.2f} scale={:.3f} contact={:.2f}", a.formID, a.race,
+						a.unscaledLegLength, a.measuredHeight, std::max(cfg.contactDistance, scaledReach(a)));
+		}
+		auto creaturePair = [&](size_t idx) {
+			const auto& rule = a_state.constraints[idx];
+			const auto& a = a_state.actors[rule.a];
+			const auto& b = a_state.actors[rule.b];
+			return (a.rig || b.rig) && !a.FixedCreature() && !b.FixedCreature();
+		};
+		auto baseLimit = [&](size_t idx) {
+			if (!anyBiped || !creaturePair(idx))
+				return cfg.contactDistance;
+			const auto& rule = a_state.constraints[idx];
+			return std::max({ cfg.contactDistance, scaledReach(a_state.actors[rule.a]), scaledReach(a_state.actors[rule.b]) });
+		};
+		auto reportCandidate = [&](size_t idx, std::string_view reason, float refGap, float sceneGap, float limit) {
+			if (!logCandidates) return;
+			auto& last = a_state.candidateReason[idx];
+			if (last == reason && !periodic) return;
+			const auto& rule = a_state.constraints[idx];
+			logger::info("biped candidate thread={} node='{}' t={:.3f} samples={} ci={} {} [{}:{}->{}:{}] {}->{} prevPicked={} refGap={:.3f} sceneGap={:.3f} baseLimit={:.3f} limit={:.3f} ppaFollow={}",
+				a_state.threadID, a_state.nodeID, a_state.timer, a_state.samples, idx, rule.action, rule.a, rule.anchorA, rule.b, rule.anchorB,
+				last.empty() ? std::string_view{"start"} : last, reason, static_cast<bool>(a_state.pickedLast[idx]), refGap, sceneGap, baseLimit(idx), limit, cfg.ppaFollow);
+			last = reason;
 		};
 		if (a_state.pickedLast.size() != a_state.constraints.size()) {
 			a_state.pickedLast.assign(a_state.constraints.size(), false);
@@ -3008,22 +3112,21 @@ namespace OAA
 			const auto boneA = FindBone(A, c.anchorA, _anchors);
 			const auto boneB = FindBone(B, c.anchorB, _anchors);
 			if (!boneA || !boneB) {
+				if (c.group >= 0)
+					reportCandidate(ci, !boneA && !boneB ? "missing-both" : !boneA ? "missing-A" : "missing-B", -1, -1, -1);
 				continue;
 			}
-			rels.push_back({ c.a, c.b, c.weight, -(err(A, boneA) - err(B, boneB)), c.anchorA == "mouth" && c.anchorB == "mouth",
+			const auto posA = SP(boneA), posB = SP(boneB);
+			rels.push_back({ c.a, c.b, c.weight, -(err(A, posA) - err(B, posB)), c.anchorA == "mouth" && c.anchorB == "mouth",
 				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus") });
-			relInfo.emplace_back(c.group, ci);
-			auto refPos = [&](const ActorState& s, RE::NiAVObject* bone) {
-				const float h = std::fabs(s.RefRatio() - 1.0f) >= cfg.minHeightDiff ? s.RefRatio() : 1.0f;
-				const auto rel = SP(bone) - s.prevWorld - s.base + s.restoreWorld;
-				return (rel - s.heelWorld) / h;
-			};
-			const auto gap = (refPos(A, boneA) + A.base) - (refPos(B, boneB) + B.base);
+			const auto gap = (refPos(A, posA) + A.base) - (refPos(B, posB) + B.base);
 			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
 				// PPA has this penis in another hole: listed so it's dropped, but never near enough
 				const bool vetoed = cfg.ppaFollow && !PPAAllows(a_state, c, notes);
-				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : gap.Length() });
+				const float distance = gap.Length();
+				cands.push_back({ rels.size() - 1, ci, vetoed ? std::numeric_limits<float>::max() : distance, distance,
+					logCandidates ? (posA - posB).Length() : 0.0f });
 			}
 		}
 		if (!cands.empty()) {
@@ -3040,37 +3143,66 @@ namespace OAA
 			std::string names, detail;
 			for (const auto& cd : cands) {
 				const auto& c = a_state.constraints[cd.ci];
+				const bool retained = a_state.pickedLast[cd.ci];
+				const bool biped = retained && anyBiped && creaturePair(cd.ci);
+				const float reach = baseLimit(cd.ci) * (retained ? kKeepReach : 1.0f);
 				if (cd.dist == std::numeric_limits<float>::max()) {
-					detail += std::format(" {}[{}->{} PPA: other hole]", c.action, c.a, c.b);
+					reportCandidate(cd.ci, "PPA-veto", cd.referenceGap, cd.sceneGap, reach);
+					if (cfg.verbose)
+						detail += std::format(" {}[{}->{} PPA: other hole]", c.action, c.a, c.b);
 					continue;
 				}
-				const float reach = cfg.contactDistance * (a_state.pickedLast[cd.ci] ? kKeepReach : 1.0f);
-				if (cd.dist > reach || used.contains({ c.a, c.anchorA }) || used.contains({ c.b, c.anchorB })) {
-					if (cd.dist > reach && notes.size() < 300) {
+				// Count active time only. The stage sampling clock can restart on pose changes.
+				bool grace = false;
+				if (biped && cd.dist > reach && cd.dist <= std::min(75.0f, reach * 1.5f)) {
+					auto& elapsed = a_state.beyondReach[cd.ci];
+					if (!_gamePaused)
+						elapsed += std::max(0.0f, a_delta);
+					grace = elapsed <= 0.6f;
+				} else if (anyBiped) {
+					a_state.beyondReach[cd.ci] = 0.0f;
+				}
+				if ((cd.dist > reach && !grace) || used.contains({ c.a, c.anchorA }) || used.contains({ c.b, c.anchorB })) {
+					reportCandidate(cd.ci, cd.dist > reach && !grace ? "distance" : "anchor-busy", cd.referenceGap, cd.sceneGap, reach);
+					if (cd.dist > reach && !grace && notes.size() < 300) {
 						notes += std::format(" {}[{}->{}] {:.1f} apart (limit {:.0f})", c.action, c.a, c.b, cd.dist, reach);
 					}
 					continue;
 				}
+				reportCandidate(cd.ci, grace ? "distance-grace" : "selected", cd.referenceGap, cd.sceneGap, reach);
 				used.emplace(c.a, c.anchorA);
 				used.emplace(c.b, c.anchorB);
 				keep[cd.rel] = true;
 				nowPicked[cd.ci] = true;
 				names += std::format(" {}[{}->{}]", c.action, c.a, c.b);
-				detail += std::format(" {}[{}->{} d={:.1f}]", c.action, c.a, c.b, cd.dist);
+				if (cfg.verbose)
+					detail += std::format(" {}[{}->{} d={:.1f}]", c.action, c.a, c.b, cd.dist);
 			}
-			std::vector<Rel> kept;
+			// Compact in place, preserving rule order.
+			size_t count = 0;
 			for (size_t k = 0; k < rels.size(); ++k) {
 				if (keep[k]) {
-					kept.push_back(rels[k]);
+					if (count != k)
+						rels[count] = rels[k];
+					++count;
 				}
 			}
-			rels = std::move(kept);
+			rels.resize(count);
 			a_state.pickedLast = std::move(nowPicked);
 			if (cfg.verbose && names != a_state.picked) {
 				logger::info("thread {} candidates in use:{}", a_state.threadID, detail.empty() ? " (none near enough)"s : detail);
 			}
 			a_state.picked = std::move(names);
 			a_state.pickNotes = std::move(notes);
+		} else if (anyBiped) {
+			for (size_t i = 0; i < a_state.pickedLast.size(); ++i)
+				if (creaturePair(i))
+					a_state.pickedLast[i] = false;
+		}
+		if (anyBiped) {
+			for (size_t i = 0; i < a_state.beyondReach.size(); ++i)
+				if (!a_state.pickedLast[i])
+					a_state.beyondReach[i] = 0.0f;
 		}
 
 		// [General] bCarryFallback: one actor held off the floor by a standing partner (princess carry).
@@ -3131,7 +3263,7 @@ namespace OAA
 							}
 						}
 						if (best) {
-							support.push_back({ carried, carrier, 0.1f, -(err(C, best) - err(G, arm)) });
+							support.push_back({ carried, carrier, 0.1f, -(err(C, SP(best)) - err(G, SP(arm))) });
 							pairs += std::format(" {}->{}", armName, best->name.c_str());
 						}
 					}
@@ -3191,7 +3323,7 @@ namespace OAA
 				const auto chestA = FindBone(A, "chest", _anchors);
 				const auto chestB = FindBone(B, "chest", _anchors);
 				if (chestA && chestB) {
-					rels.push_back({ holder, held, 0.4f, -(err(A, chestA) - err(B, chestB)) });
+					rels.push_back({ holder, held, 0.4f, -(err(A, SP(chestA)) - err(B, SP(chestB))) });
 				} else {
 					holder = held = -1;
 				}
@@ -3245,7 +3377,7 @@ namespace OAA
 		if (cfg.liftPartners && n > 1) {
 			auto shares = [&](size_t i) {
 				const auto& a = a_state.actors[i];
-				return !a.creature && !a.vrPinned && a.probed && (a.lying || a.kneeling || !a.grounded || a.onFurniture);
+				return !a.FixedCreature() && !a.vrPinned && a.probed && (a.lying || a.kneeling || !a.grounded || a.onFurniture);
 			};
 			std::vector<float> lifts(n);
 			bool anyLift = false;
@@ -3293,10 +3425,10 @@ namespace OAA
 		// grounded actor can still slide on the floor.
 		std::vector<float> mobH(n, 1.0f), mobBase(n, 1.0f), mobZ(n, 1.0f);
 		constexpr float kPinned = 0.02f;
-		const auto humans = std::ranges::count_if(a_state.actors, [](const ActorState& s) { return !s.creature; });
+		const auto participants = std::ranges::count_if(a_state.actors, [](const ActorState& s) { return !s.FixedCreature(); });
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature || a.vrPinned) {
+			if (a.FixedCreature() || a.vrPinned) {
 				mobH[i] = mobBase[i] = mobZ[i] = 0.0f;
 				continue;
 			}
@@ -3309,7 +3441,7 @@ namespace OAA
 				m = (hMax - hMin > 0.001f && a.height <= hMin + 0.001f) ? kPinned : 1.0f;
 				break;
 			case MoveMode::kNPCsOnly:
-				m = (a.isPlayer && humans > 1) ? kPinned : 1.0f;
+				m = (a.isPlayer && participants > 1) ? kPinned : 1.0f;
 				break;
 			default:
 				break;
@@ -3322,15 +3454,15 @@ namespace OAA
 		bool anyTake = false;
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			anyTake |= !a.creature && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
+			anyTake |= !a.FixedCreature() && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
 		}
 		auto takes = [&](size_t i) {
 			const auto& a = a_state.actors[i];
-			return !a.creature && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
+			return !a.FixedCreature() && !a.vrPinned && a_state.Role(i) == Overrides::kTake;
 		};
 		auto held = [&](size_t i) {
 			const auto& a = a_state.actors[i];
-			return !a.creature && !a.vrPinned && (a_state.Role(i) == Overrides::kStay || (anyTake && !takes(i)));
+			return !a.FixedCreature() && !a.vrPinned && (a_state.Role(i) == Overrides::kStay || (anyTake && !takes(i)));
 		};
 		for (size_t i = 0; i < n; ++i) {
 			if (held(i)) {
@@ -3348,7 +3480,7 @@ namespace OAA
 		std::vector<float> zPrior(n, 0.0f);
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.grounded && !a.lying && !a.kneeling && !a.creature && !a.vrPinned) {
+			if (a.grounded && !a.lying && !a.kneeling && !a.FixedCreature() && !a.vrPinned) {
 				zPrior[i] = a.lift;
 			}
 		}
@@ -3402,11 +3534,11 @@ namespace OAA
 			const bool kneelLift = cfg.LegIKOn() && cfg.kneelLift;
 			auto isKneeler = [&](size_t i) { return kneelLift && legOn(i) && a_state.actors[i].kneeling; };
 			// actors resting on something keep their height, plus the lift out of a surface they sank into
-			auto rest = [&](size_t i) { return a_state.actors[i].creature || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
+			auto rest = [&](size_t i) { return a_state.actors[i].FixedCreature() || a_state.actors[i].vrPinned ? 0.0f : a_state.actors[i].lift; };
 			for (size_t i = 0; i < n; ++i) {
 				// (an actor standing / crouching on the bed moves around its lift: zPrior)
 				const auto& ai = a_state.actors[i];
-				if (ai.lying || ai.creature || ai.vrPinned) {
+				if (ai.lying || (ai.rig && ai.grounded && !legOn(i)) || ai.FixedCreature() || ai.vrPinned) {
 					zFix[i] = rest(i);
 				}
 			}
@@ -3491,15 +3623,15 @@ namespace OAA
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
 					for (const auto [s, p] : { std::pair{ ia, ib }, std::pair{ ib, ia } }) {
 						auto& as = a_state.actors[s];
-						if (as.kneeRise || !legOn(s) || !as.grounded || as.lying || as.kneeling || as.creature || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s])) {
+						if (as.kneeRise || !legOn(s) || !as.grounded || as.lying || as.kneeling || as.FixedCreature() || (as.vrPlayer && !cfg.vrMovePlayer) || !std::isnan(zFix0[s])) {
 							continue;
 						}
-						const bool oralTip = r.oral && cfg.tiptoeMax > 0.0f && as.shoeHeel <= 0.5f && zPrior[s] <= 0.0f;
+						const bool oralTip = !as.creature && r.oral && cfg.tiptoeMax > 0.0f && as.shoeHeel <= 0.5f && zPrior[s] <= 0.0f;
 						if (std::isnan(zFix0[p]) && !(oralTip && isKneeler(p) && !takes(p))) {
 							continue;
 						}
 						std::string legInfo;
-						const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr);
+						const float legCap = LegIK::LegExtendCapacity(as.root, kTipLegReach, cfg.verbose ? &legInfo : nullptr, as.rig ? &as.rig->legs : nullptr);
 						float cap = std::min(cfg.standRiseMax * as.height, legCap);
 						const float footCap = oralTip ? LegIK::TiptoeCapacity(as.root, as.prevWorld.z, as.base.z, 4.0f * as.height, kTipMinPitch, kTipFootLift * as.height) : 0.0f;
 						if (as.onLap) {
@@ -3586,7 +3718,7 @@ namespace OAA
 		// the lift out of a surface also applies without any rule (nothing else moves the actor)
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.creature || a.vrPinned || a.lift <= 0.0f) {
+			if (a.FixedCreature() || a.vrPinned || a.lift <= 0.0f) {
 				continue;
 			}
 			if (takes(i)) {
@@ -3661,6 +3793,16 @@ namespace OAA
 			}
 		}
 
+		// One synchronized sample per second plus the end of stage sampling.
+		const bool trace = anyBiped && cfg.verbose && !_gamePaused && a_delta > 0.0f &&
+			(a_state.timer <= a_delta || std::floor(a_state.timer) > std::floor(a_state.timer - a_delta) ||
+			(cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds));
+		if (trace) {
+			logger::info("biped thread={} node='{}' t={:.2f} mode={} samples={} rules={}", a_state.threadID, a_state.nodeID,
+				a_state.timer, cfg.mode == Mode::kStage ? "stage" : "live", a_state.samples, rels.size());
+			for (const auto& rel : rels)
+				logger::info("biped rule [{}]-[{}] requestedZ={:.2f} weight={:.2f}", rel.a, rel.b, rel.r.z, rel.w);
+		}
 		const float alpha = cfg.smoothSeconds <= 0.0f ? 1.0f : 1.0f - std::exp(-a_delta / cfg.smoothSeconds);
 
 
@@ -3825,7 +3967,7 @@ namespace OAA
 			// a standing actor lifted onto the furniture top takes the feet along the same way: only the
 			// offset below / above that height bends or straightens the knees
 			const bool standing = !a.kneeling && !a.lying;
-			const float standGoal = standing && a.grounded && !a.creature && !a.vrPinned ? a.lift : 0.0f;
+			const float standGoal = standing && a.grounded && !a.FixedCreature() && !a.vrPinned ? a.lift : 0.0f;
 			a.standLift += (standGoal - a.standLift) * alpha;
 			if (a.standLift < 0.05f) {
 				a.standLift = 0.0f;
@@ -3874,10 +4016,21 @@ namespace OAA
 				logger::info("thread {} actor {:08X}: feet raised {:.1f} onto the floor (floor under feet {:.1f}/{:.1f} above the actor's base, base {:.1f} below {})",
 					a_state.threadID, a.formID, raise, a.footFloor[0] - a.base.z, a.footFloor[1] - a.base.z, a.lowered, stage.ready ? "the tilted stage's center" : "the highest partner's");
 			}
+			if (trace) {
+				const char* reason = !on ? "inactive" : a.FixedCreature() ? "fixed-creature" :
+					!cfg.LegIKOn() ? "IK-off" : a_state.NoLegs(i) ? "legs-disabled" :
+					!a.grounded ? "lifted" : (a.vrPlayer && !cfg.vrMovePlayer) ? "VR-fixed" :
+					kneelIK ? "kneel" : standIK ? "stand" : a.lying ? "lying" : "no-leg-correction";
+				logger::info("biped [{}] {:08X} '{}' rig={} grounded={} kneeling={} lying={} support={:.2f} threshold={:.2f} held={} takes={} lift={:.2f} solvedZ={:.2f} targetZ={:.2f} bodyZ={:.2f} legZ={:.2f} legIK={}",
+					i, a.formID, a.race, !!a.rig, a.grounded, a.kneeling, a.lying, a.supportHeight, cfg.groundedHeight * a.height,
+					held(i), takes(i), a.lift, solved[i].z, target.z, a.currentWorld.z, a.currentWorld.z - ikUp, reason);
+				if (a.rig)
+					logger::info("biped {:08X} ankleZ={:.2f}/{:.2f} toeZ={:.2f}/{:.2f}", a.formID, a.ankleZ[0], a.ankleZ[1], a.toeZ[0], a.toeZ[1]);
+			}
 			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && (kneelIK || standIK)) {
 				a.footRaiseApplied = kneelIK ? 0.0f : raise - dropBend;
 				if (!REL::Module::IsVR())
-					SetIK(a.formID, ikLocal, kneelIK);
+					SetIK(a.formID, ikLocal, kneelIK, a.rig);
 				// apply right here too: this runs after the animation pose was written and before
 				// rendering (the NPC translation written here is visible), so bending now shows up
 				// if the animation didn't re-pose the legs since last frame (paused anim), our bend is
@@ -3899,6 +4052,7 @@ namespace OAA
 					}
 				}
 				if (stillBent && !REL::Module::IsVR()) {
+					if (trace) logger::info("biped {:08X} previous bend retained", a.formID);
 					continue;  // (the hands' places on the own legs are kept too)
 				}
 				CaptureOwnLegTouch(a_state, i);
@@ -3928,12 +4082,12 @@ namespace OAA
 					}
 				}
 				if (REL::Module::IsVR()) {
-					SetIK(a.formID, ikLocal, kneelIK, &spread);
+					SetIK(a.formID, ikLocal, kneelIK, a.rig, &spread);
 					std::scoped_lock ikLock(_ikLock);
 					a.legSpread = _ik.at(a.formID).spread;
 				} else {
 					const auto r = LegIK::Apply(a.root, ikLocal, kneelIK ? LegIK::Mode::kKneel : LegIK::Mode::kStand, a.ikFailLogged ? nullptr : &failInfo,
-						spread.share > 0.0f ? &spread : nullptr);
+						spread.share > 0.0f ? &spread : nullptr, a.rig ? &a.rig->legs : nullptr);
 					a.legSpread = r.applied ? r.spread : 0.0f;
 					if (cfg.verbose && std::fabs(a.legSpread - a.legSpreadLogged) > 1.0f) {
 						a.legSpreadLogged = a.legSpread;
@@ -4049,10 +4203,13 @@ namespace OAA
 			for (size_t i = 0; i < n; ++i) {
 				const auto& a = a_state.actors[i];
 				const auto avg = a_state.samples ? a.sampleSum / static_cast<float>(a_state.samples) : RE::NiPoint3{};
-				if (a.creature) {
+				if (a.FixedCreature()) {
 					s += std::format(" [{}] creature '{}' scale={:.3f} h={:.3f} (reference, not moved)", i, a.race, a.measuredHeight, a.height);
 					continue;
 				}
+				if (a.rig)
+					s += std::format(" biped '{}' ankle={:.1f}/{:.1f} toe={:.1f}/{:.1f} support={:.1f} threshold={:.1f}", a.race,
+						a.ankleZ[0], a.ankleZ[1], a.toeZ[0], a.toeZ[1], a.supportHeight, cfg.groundedHeight * a.height);
 				if (std::fabs(a.sceneScale - 1.0f) > 0.001f) {
 					s += std::format(" [{}] scene scale={:.3f}", i, a.sceneScale);
 				}
@@ -4080,8 +4237,8 @@ namespace OAA
 				std::string g;
 				for (size_t i = 0; i < n; ++i) {
 					const auto& a = a_state.actors[i];
-					const auto lf = a.root ? a.root->GetObjectByName(kSupportBones[0]) : nullptr;
-					const auto rf = a.root ? a.root->GetObjectByName(kSupportBones[1]) : nullptr;
+					const auto lf = a.root ? a.root->GetObjectByName(a.Bones().Support(0)) : nullptr;
+					const auto rf = a.root ? a.root->GetObjectByName(a.Bones().Support(1)) : nullptr;
 					const float base = a.root ? a.base.z : 0.0f;
 					g += std::format(" [{}] base={:.1f} feet(stage-base)={:+.1f}/{:+.1f} feet(world-base)={:+.1f}/{:+.1f} baseline={} share={}", i, base,
 						lf ? SP(lf).z - base : 0.0f, rf ? SP(rf).z - base : 0.0f, lf ? lf->world.translate.z - base : 0.0f, rf ? rf->world.translate.z - base : 0.0f,
@@ -4191,12 +4348,12 @@ namespace OAA
 				}
 				// her canal bones in her pelvis' local space: physics (CBPC/softbody) pushing them away
 				// from the rest pose shows as a jump that stays
-				static const RE::BSFixedString kPelvis{ "NPC Pelvis [Pelv]" };
+
 				static const std::pair<RE::BSFixedString, const char*> kCanalBones[] = { { "VaginaB1", "B1" }, { "VaginaDeep1", "Deep1" }, { "VaginaDeep2", "Deep2" },
 					{ "VaginaDF03", "DF03" }, { "VaginaDB03", "DB03" } };
 				for (size_t j = 0; j < n; ++j) {
 					const auto& R2 = a_state.actors[j];
-					const auto pel = R2.root ? R2.root->GetObjectByName(kPelvis) : nullptr;
+					const auto pel = R2.root ? R2.root->GetObjectByName(R2.Bones().pelvis) : nullptr;
 					if (!pel || !R2.root->GetObjectByName(kCanal)) {
 						continue;
 					}

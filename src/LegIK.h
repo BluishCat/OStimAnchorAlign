@@ -2,6 +2,13 @@
 
 namespace OAA::LegIK
 {
+	struct LegNames
+	{
+		RE::BSFixedString thigh, calf, foot, toe;
+	};
+	using LegPair = std::array<LegNames, 2>;
+	const LegPair& DefaultLegs();
+
 	// NaN/inf guards: nothing non-finite is ever written into a bone (a NaN transform makes the
 	// skinned meshes that use the bone vanish)
 	bool Finite(const RE::NiPoint3& a_v);
@@ -48,7 +55,7 @@ namespace OAA::LegIK
 	// Call after the actor's animation pose has been written for this frame.
 	// a_spread (kStand only): also widen the stance, see Spread.
 	Result Apply(RE::NiAVObject* a_root, const RE::NiPoint3& a_offsetLocal, Mode a_mode, std::string* a_failInfo = nullptr,
-		const Spread* a_spread = nullptr);
+		const Spread* a_spread = nullptr, const LegPair* a_legs = nullptr);
 
 	// Two-bone IK for a chain upper -> lower -> end (helper nodes in between are fine): moves the end
 	// effector to a_target, keeping the joint bending the way the animation bends it (a_fallbackPole
@@ -86,7 +93,7 @@ namespace OAA::LegIK
 
 	// How far the hips can go up with the ankles staying where they are, by straightening the knees
 	// up to a_reach of the full leg length (smallest over both legs; 0 = already straight).
-	float LegExtendCapacity(RE::NiAVObject* a_root, float a_reach, std::string* a_info = nullptr);
+	float LegExtendCapacity(RE::NiAVObject* a_root, float a_reach, std::string* a_info = nullptr, const LegPair* a_legs = nullptr);
 
 	bool IsAncestorOf(RE::NiAVObject* a_ancestor, RE::NiAVObject* a_node);
 
