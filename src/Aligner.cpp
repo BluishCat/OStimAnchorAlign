@@ -2198,8 +2198,38 @@ namespace OAA
 		std::string why;
 		auto st = query(&why);
 		if (st == NST::State::kWait) {
+			// NST answers PENDING for an actor whose node another mod rewrote (OStim takes the heels
+			// off through NiOverride in lying scenes) and takes it back only at the next OStim node
+			// change: a whole stage went by without any correction. After a short wait, keep the last
+			// stage: actors NST still holds get their share as before, the ones it let go of are
+			// written directly (withdrawn through NST once it takes them back).
+			constexpr auto kLostAfter = std::chrono::milliseconds(1000);
+			const auto now = std::chrono::steady_clock::now();
+			if (a_state.stageWaitSince == std::chrono::steady_clock::time_point{}) {
+				a_state.stageWaitSince = now;
+			}
+			std::vector<bool> lost;
+			if (a_state.stageWasReady && a_state.settings.nst && now - a_state.stageWaitSince >= kLostAfter && NST::KeptWithLost(ids, a_state.lastStage, lost)) {
+				stage = a_state.lastStage;
+				for (size_t i = 0; i < n; ++i) {
+					auto& a = a_state.actors[i];
+					if (lost[i] && !a.nstLost) {
+						a.nstLost = true;
+						a.staged = false;  // NST no longer applies the share it held
+						a.appliedLocal = {};
+						logger::info("thread {} actor {:08X}: NSFW Scene Tilt let go of its NPC node (another mod rewrote it) and takes it back at the next "
+									 "scene change; aligned directly until then",
+							a_state.threadID, ids[i]);
+					} else if (!lost[i]) {
+						a.nstLost = false;
+					}
+				}
+				a_state.stageWait.clear();
+				return true;
+			}
 			return wait(why);
 		}
+		a_state.stageWaitSince = {};
 		if (st == NST::State::kReady) {
 			// an offset we wrote into the node before NST took over goes back first
 			bool withdrawn = false;
@@ -2208,8 +2238,10 @@ namespace OAA
 				if (!a.written || !a.npcNode) {
 					continue;
 				}
-				if (a.writeNode && a.writeNode != a.npcNode) {
-					// in NPC Root, not in the node NST holds: nothing for NST to withdraw
+				if ((a.writeNode && a.writeNode != a.npcNode) ||
+					(a.nstLost && stage.epoch == a_state.lastStage.epoch && stage.revision == a_state.lastStage.revision)) {
+					// in NPC Root, not in the node NST holds: nothing for NST to withdraw; or NST holds the
+					// node again without having taken our direct offset into its baseline (same revision)
 					RemoveDirectOffset(a);
 					withdrawn = true;
 					continue;
@@ -2232,6 +2264,9 @@ namespace OAA
 			}
 		}
 		a_state.stageWait.clear();
+		for (auto& a : a_state.actors) {
+			a.nstLost = false;
+		}
 
 		const bool ready = st == NST::State::kReady;
 		if (ready != a_state.stageWasReady || (ready && (stage.epoch != a_state.stageEpoch || stage.revision != a_state.stageRevision))) {
@@ -2256,6 +2291,9 @@ namespace OAA
 			a_state.stageWasReady = ready;
 			a_state.stageEpoch = stage.epoch;
 			a_state.stageRevision = stage.revision;
+		}
+		if (ready) {
+			a_state.lastStage = stage;
 		}
 		return true;
 	}
@@ -2473,7 +2511,7 @@ namespace OAA
 			{
 				// on NST's stage the node also carries its tilt; its baseline is the node's own offset
 				const auto& t = npc->local.translate;
-				baseLocal = stage.ready ? stage.baseline[ai] :
+				baseLocal = stage.ready && !a.nstLost ? stage.baseline[ai] :
 				            (a.written && a.writeNode == a.npcNode && Near(t, a.lastWritten)) ? a.lastWritten - a.writtenNodeLocal : t;
 				if (baseLocal.SqrLength() < 0.0001f || baseLocal.Length() > 40.0f) {
 					baseLocal = {};  // nothing, or not a heel offset
@@ -3689,7 +3727,7 @@ namespace OAA
 					Restore(a);
 				if (!a.vrPlacement.Apply(nothing ? RE::NiPoint3{} : a.offsetWorld, a_state.threadID))
 					a.currentWorld = {};
-			} else if (stage.ready) {
+			} else if (stage.ready && !a.nstLost) {
 				// NST owns the node: hand it our absolute share (zero releases it); never write it ourselves
 				const RE::NiPoint3 share = nothing ? RE::NiPoint3{} : writeLocal;
 				if (!LegIK::Finite(share)) {

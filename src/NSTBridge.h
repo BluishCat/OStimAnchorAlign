@@ -53,6 +53,13 @@ namespace OAA::NST
 	// Query every actor of a scene (call inside a Scope). a_why gets the reason for kWait.
 	State Query(const std::vector<RE::FormID>& a_actors, Frame& a_frame, std::string* a_why = nullptr);
 
+	// After a stage was READY, NST can let go of an actor's node while the stage goes on: another mod
+	// rewrote it (OStim's heel removal through NiOverride in a lying scene), and NST only takes it back
+	// at the next OStim node change, answering PENDING for that actor until then. true when every
+	// actor is either READY on a_kept's thread/epoch/revision or PENDING, with at least one of each;
+	// a_lost marks the PENDING ones.
+	bool KeptWithLost(const std::vector<RE::FormID>& a_actors, const Frame& a_kept, std::vector<bool>& a_lost);
+
 	// absolute parent-local share of the NPC node; zero releases our ownership. true = accepted
 	bool Submit(RE::FormID a_actor, const Frame& a_frame, const RE::NiPoint3& a_share, uint32_t* a_code = nullptr);
 	bool Release(RE::FormID a_actor, uint64_t a_epoch, uint64_t a_revision, uint32_t* a_code = nullptr);

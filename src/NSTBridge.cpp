@@ -169,6 +169,29 @@ namespace OAA::NST
 		return State::kReady;
 	}
 
+	bool KeptWithLost(const std::vector<RE::FormID>& a_actors, const Frame& a_kept, std::vector<bool>& a_lost)
+	{
+		a_lost.assign(a_actors.size(), false);
+		if (!g_query || a_actors.empty() || !a_kept.ready) {
+			return false;
+		}
+		size_t ready = 0, pending = 0;
+		for (size_t i = 0; i < a_actors.size(); ++i) {
+			NSTStage s{};
+			const auto st = g_query(a_actors[i], &s);
+			if (st == NST_STAGE_PENDING) {
+				a_lost[i] = true;
+				++pending;
+			} else if (st == NST_STAGE_READY && s.size >= sizeof(NSTStage) && s.version == NST_STAGE_VERSION && s.thread == a_kept.thread &&
+					   s.epoch == a_kept.epoch && s.revision == a_kept.revision) {
+				++ready;
+			} else {
+				return false;
+			}
+		}
+		return ready > 0 && pending > 0;
+	}
+
 	bool Submit(RE::FormID a_actor, const Frame& a_frame, const RE::NiPoint3& a_share, uint32_t* a_code)
 	{
 		if (!g_set) {

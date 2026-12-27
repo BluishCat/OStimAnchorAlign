@@ -210,6 +210,7 @@ namespace OAA
 			RE::NiPoint3 offsetWorld{};   // currentWorld as a world displacement (currentWorld is in stage space on an NST stage)
 			// NSFW Scene Tilt: our offset is held by its stage as our share (appliedLocal = the share, written = false)
 			bool staged = false;
+			bool nstLost = false;  // NST let go of this actor's node on a stage that goes on: written directly until NST takes it back
 			uint64_t stageEpoch = 0;
 			uint64_t stageRevision = 0;
 			bool stageRejectLogged = false;
@@ -368,6 +369,8 @@ namespace OAA
 			int resampled = 0;   // stage samples restarted because a class / lift changed while sampling  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;
+			NST::Frame lastStage;  // the last READY stage (kept while NST has let go of some actors)
+			std::chrono::steady_clock::time_point stageWaitSince{};
 			bool stageWasReady = false;
 			uint64_t stageEpoch = 0;
 			uint64_t stageRevision = 0;
