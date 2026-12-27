@@ -81,7 +81,8 @@ namespace OAA
 		bool restoreHeels = true;  // give the heel lift back to standing actors when OStim removed it
 		bool carryFallback = true;  // a stage with no contact rules where a standing actor holds the other off the floor: align the carried actor to the carrier's arms
 		bool sceneScale = true;    // OStim scenes made for a height difference ("scale" in the scene file) keep it
-		bool creatures = true;       // align scenes with creatures (the creature stays put, humans adapt)
+		bool creatures = true;
+		bool bipedIK = false;
 		int creatureHeight = 0;      // creature height: 0 = animation reference (1.0), 1 = measured skeleton scale
 		bool sexlab = true;          // align SexLab scenes (rules guessed from the animation tags)
 		bool sexlabHands = true;     // ... including arm IK for hand tags (handjob, fingering)
