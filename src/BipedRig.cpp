@@ -2,6 +2,25 @@
 
 namespace OAA
 {
+	// Sum the segments so a bent knee does not shorten the measured leg.
+	float BipedRig::LegLength(RE::NiAVObject* root) const
+	{
+		float total = 0.0f;
+		for (const auto& leg : legs) {
+			auto thigh = root->GetObjectByName(leg.thigh);
+			auto calf = root->GetObjectByName(leg.calf);
+			auto foot = root->GetObjectByName(leg.foot);
+			if (!thigh || !calf || !foot)
+				return 0.0f;
+			const float upper = (thigh->world.translate - calf->world.translate).Length();
+			const float lower = (calf->world.translate - foot->world.translate).Length();
+			if (upper < 0.5f || lower < 0.5f)
+				return 0.0f;
+			total += upper + lower;
+		}
+		return std::isfinite(total) ? total * 0.5f : 0.0f;
+	}
+
 	const BipedRig& BipedRig::Human()
 	{
 		static const BipedRig human{

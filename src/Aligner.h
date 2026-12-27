@@ -234,6 +234,7 @@ namespace OAA
 			RE::NiPoint3 base{};          // world base of the actor: its 3D root, or "NPC Root" for the VR player
 			bool creature = false;
 			std::shared_ptr<const BipedRig> rig;
+			float unscaledLegLength = 0.0f;
 			std::array<float, 2> ankleZ{}, toeZ{};
 			bool bipedArmLogged = false, bipedNeckLogged = false;
 			const BipedRig& Bones() const { return rig ? *rig : BipedRig::Human(); }
@@ -362,6 +363,8 @@ namespace OAA
 			std::string carryPairs;
 			int32_t carryCarrier = -1, carryCarried = -1;  // carry fallback active this frame: the carrier's hands hold the carried body (arm IK)  // carry fallback: carrier arm bone -> nearest carried bone (log)  // carry fallback last logged: carried * 8 + carrier, -1 = off
 			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment
+			std::vector<std::string_view> candidateReason;
+			std::vector<float> beyondReach;
 			std::vector<bool> pickedLast;  // per constraint: candidate in use last frame (hysteresis)
 			std::vector<std::string> furnitureTypes;  // OStim furniture type chain, empty = none
 			std::string furnitureMatched;              // anchors.json entry used (log)
