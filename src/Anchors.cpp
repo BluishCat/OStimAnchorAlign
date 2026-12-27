@@ -54,7 +54,7 @@ namespace OAA
 			add({ "footjob" }, "foot", "penis", 0.5f);
 			add({ "tribbing" }, "pelvis", "pelvis", 1.0f);
 			add({ "grindingthigh" }, "pelvis", "thigh", 0.5f);
-			add({ "hugging", "cuddling", "spooning" }, "chest", "chest", 0.4f);
+			add({ "hug", "hugging", "cuddling", "spooning" }, "chest", "chest", 0.4f);
 
 			const std::string pelvis = "NPC Pelvis [Pelv]";
 			a.handTargets = {

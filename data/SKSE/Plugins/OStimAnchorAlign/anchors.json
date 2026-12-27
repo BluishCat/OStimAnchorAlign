@@ -83,6 +83,7 @@
     "footjob": { "actor": "foot", "target": "penis", "weight": 0.5 },
     "tribbing": { "actor": "pelvis", "target": "pelvis", "weight": 1.0 },
     "grindingthigh": { "actor": "pelvis", "target": "thigh", "weight": 0.5 },
+    "hug": { "actor": "chest", "target": "chest", "weight": 0.4 },
     "hugging": { "actor": "chest", "target": "chest", "weight": 0.4 },
     "cuddling": { "actor": "chest", "target": "chest", "weight": 0.4 },
     "spooning": { "actor": "chest", "target": "chest", "weight": 0.4 }

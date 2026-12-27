@@ -57,6 +57,9 @@ action metadata:
   `fSpreadMinDrop` (2; small lowerings stay knees only), up to a stance of `fSpreadMaxAngle` (20°) per
   leg. Both feet move alike, so the hips stay centred. A foot never moves onto a partner's foot or calf,
   and there is no spread when one foot is lifted.
+- Standing stages that only declare hands on the partner (OStim Standing Holding / Holding From Behind /
+  Spank: no body contact) keep the chests together as in an embrace, so a taller actor bends down to a
+  shorter partner instead of standing upright (since 0.13.16, `[General] bHoldFallback`).
 - In lift/carry scenes, only the lifted actor is moved vertically.
 - A kneeling actor (incl. sitting on heels) that is too low raises the hips by straightening the thighs;
   knees and feet stay planted. Actors lying on the floor are never moved vertically.
@@ -193,6 +196,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.16**: OStim's default standing stages that only declare hands on the partner (Standing Holding, Holding From Behind, Spank: no body contact) got no height correction, so a taller actor stood upright over a shorter partner and only the arms reached down. They now keep the chests together as in an embrace, so the taller actor bends down (`[General] bHoldFallback`, menu: *Align standing holds without body contact*). OStim's `hug` action (Standing Hug and many other scenes) was missing from the rules and is aligned now (chest to chest). Reported by SanuraG.
 - **0.13.15**: chair scenes with a shorter actor on the lap (e.g. Billyy "Chair Rev Lotus"): no more rubber-banding or floating. Whether a pelvis rests on the seat is now judged at the animation's own height instead of the actor's scale (a short actor bouncing on the lap came close to the seat on every stroke and flipped between sitting and standing), an actor straddling a partner who sits on the seat counts as on the lap, and a back rest under a leaning chest no longer lifts the body. Test scene: "Warp to it" also stops OStim's auto mode. Reported by SanuraG.
 - **0.13.14**: hands resting on the actor's own knees or legs now follow them. When the leg IK changes how far the knees bend (high heels, height difference), the hands used to stay with the upper body, so the knees went through them (e.g. OARE "Cowgirl Squatting Let Go" with heels). Hands touching a partner work as before. On by default: `[ArmIK] bFollowOwnLegs` (menu: "Hands on own knees follow them"). Not in Skyrim VR yet. Reported by L44keri.
 - **0.13.13**: oral scenes with a taller partner sitting or kneeling: the standing actor now also rises on tiptoe (knees first, then the heels), as in kisses. The partner can't come down there, and straightening the knees alone gave little height or none, so the mouth stayed too high. Up to `[LegIK] fTiptoeMax` (menu: "Kiss / oral: max tiptoe") and what the legs and feet can reach; not with high heels. Reported by SanuraG.

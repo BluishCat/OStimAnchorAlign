@@ -774,8 +774,8 @@ namespace OAA::UI
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
 					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
-					"OARE_CowgirlSquattingLetGo" };
-				if (Combo(L("OStim scene preset (kisses, carrying, oral)", "OStimシーンのプリセット（キス・抱き上げ・オーラル）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
+					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF" };
+				if (Combo(L("OStim scene preset (kisses, carrying, oral, holding)", "OStimシーンのプリセット（キス・抱き上げ・オーラル・抱擁）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
 				InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
@@ -892,6 +892,9 @@ namespace OAA::UI
 			Check("Align carried actors in stages without contact", "接触の指定がない抱き上げステージも合わせる", "carry", &g_cfg.carryFallback);
 			Help("Some carrying stages declare no contact at all (e.g. OARE Princess Carry Embrace), so a taller carried actor floats above a shorter carrier's arms. With this on, the carried actor is aligned to the carrier's arms.",
 				"抱き上げのステージには接触の指定が何もないものがあります（例：OARE Princess Carry Embrace）。そのままでは、背の高い人を背の低い人が抱くと腕の上に浮きます。オンにすると、抱かれている側を抱く側の腕に合わせます。");
+			Check("Align standing holds without body contact", "体の接触の指定がない立ったままの抱擁も合わせる", "hold", &g_cfg.holdFallback);
+			Help("Some standing stages only declare hands on the partner's body (e.g. OStim Standing Holding / Holding From Behind), so nothing evened out the height and a taller actor stood upright over a shorter partner. With this on, their chests are kept together as in an embrace and the taller actor bends down.",
+				"立ったままのステージには、相手の体に手を添えることしか指定がないものがあります（例：OStimのStanding Holding / Holding From Behind）。そのままでは身長差が補正されず、背の高い人が背の低い相手の上で棒立ちになります。オンにすると、抱擁と同じように胸の高さを合わせ、背の高い人がかがみます。");
 			BeginDisabled(!g_cfg.armIK);
 			Check("Skip arms whose meshes can't follow", "皮膚が追従できない腕には使わない", "skipskin", &g_cfg.skipUnboundSkin);
 			Help("Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",

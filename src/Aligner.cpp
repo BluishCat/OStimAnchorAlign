@@ -579,6 +579,7 @@ namespace OAA
 		state.pickNotes.clear();
 		state.pickedLast.clear();
 		state.carryLogged = -1;
+		state.holdLogged = -1;
 		const auto count = static_cast<int32_t>(state.actors.size());
 		std::string summary;
 		for (const auto& act : actions) {
@@ -3123,6 +3124,49 @@ namespace OAA
 					logger::info("thread {} node '{}' carry fallback off", a_state.threadID, a_state.nodeID);
 				}
 				a_state.carryLogged = carryNow;
+			}
+		}
+
+		// [General] bHoldFallback: two standing actors that only hold each other (OStim Standing
+		// Holding / Holding From Behind declare holdingbody hand actions and no body contact; also hands on
+		// the hips, breasts or butt) got no
+		// correction, so a taller actor stood upright over a shorter partner and only the arms
+		// reached down. Keep the chests at their reference-height relation, as for an embrace
+		// (hugging / cuddling: chest -> chest w0.4), so the taller one bends down (leg IK).
+		{
+			int32_t holder = -1, held = -1;
+			if (cfg.holdFallback && rels.empty() && carried < 0 && n == 2 && !anyCreature) {
+				auto standing = [](const ActorState& s) { return s.grounded && !s.lying && !s.kneeling; };
+				if (standing(a_state.actors[0]) && standing(a_state.actors[1])) {
+					for (const auto& hr : a_state.handRules) {
+						if (hr.target == "body" || hr.target == "hip" || hr.target == "breast" || hr.target == "butt") {
+							holder = hr.a;
+							held = hr.b;
+							break;
+						}
+					}
+				}
+			}
+			if (holder >= 0) {
+				auto& A = a_state.actors[holder];
+				auto& B = a_state.actors[held];
+				const auto chestA = FindBone(A, "chest", _anchors);
+				const auto chestB = FindBone(B, "chest", _anchors);
+				if (chestA && chestB) {
+					rels.push_back({ holder, held, 0.4f, -(err(A, chestA) - err(B, chestB)) });
+				} else {
+					holder = held = -1;
+				}
+			}
+			const int32_t holdNow = holder >= 0 ? holder * 8 + held : -1;
+			if (a_state.timer >= cfg.settleSeconds && holdNow != a_state.holdLogged) {
+				if (holdNow >= 0) {
+					logger::info("thread {} node '{}' no body contact rules: actor {} holds actor {} standing, hold fallback keeps the chests together (chest->chest w0.4)",
+						a_state.threadID, a_state.nodeID, holder, held);
+				} else if (a_state.holdLogged >= 0) {
+					logger::info("thread {} node '{}' hold fallback off", a_state.threadID, a_state.nodeID);
+				}
+				a_state.holdLogged = holdNow;
 			}
 		}
 

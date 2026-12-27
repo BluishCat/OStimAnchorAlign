@@ -353,6 +353,7 @@ namespace OAA
 			std::string picked;  // candidate rules in use (SexLab tags), for the log
 			std::string pickNotes;  // why candidates were dropped / PPA contacts that were ignored, for the log
 			int32_t carryLogged = -1;
+			int32_t holdLogged = -1;  // hold fallback last logged: holder * 8 + held, -1 = off
 			std::string carryPairs;
 			int32_t carryCarrier = -1, carryCarried = -1;  // carry fallback active this frame: the carrier's hands hold the carried body (arm IK)  // carry fallback: carrier arm bone -> nearest carried bone (log)  // carry fallback last logged: carried * 8 + carrier, -1 = off
 			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment

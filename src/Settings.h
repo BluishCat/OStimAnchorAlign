@@ -79,6 +79,7 @@ namespace OAA
 		float neckHeadRest = 18.0f;      // ... unless the head is within this (x scale) of the floor/surface (lying prone)
 		bool heelAware = true;  // treat high-heel lift as part of the height difference
 		bool restoreHeels = true;  // give the heel lift back to standing actors when OStim removed it
+		bool holdFallback = true;   // a stage with no contact rules where two standing actors hold each other (only hand actions such as holdingbody): keep their chests at the reference-height relation, like an embrace
 		bool carryFallback = true;  // a stage with no contact rules where a standing actor holds the other off the floor: align the carried actor to the carrier's arms
 		bool sceneScale = true;    // OStim scenes made for a height difference ("scale" in the scene file) keep it
 		bool creatures = true;       // align scenes with creatures (the creature stays put, humans adapt)
