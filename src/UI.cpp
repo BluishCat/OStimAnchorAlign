@@ -307,8 +307,10 @@ namespace OAA::UI
 					Text("%s", std::format("{}: {}{} - {}{}, {} {:.2f}, {} {:+.1f} / {:+.1f}", i, a.name, a.player ? " (player)" : "", pose, a.poseOverride ? T(" (set by hand)", "（指定）") : "", T("height", "身長"), a.height,
 								   T("offset (side / up)", "補正（横／上下）"), std::sqrt(a.offset.x * a.offset.x + a.offset.y * a.offset.y), a.offset.z)
 								   .c_str());
-					if (a.creature) {
-						TextDisabled("%s", T("(creatures are never moved)", "（クリーチャーは動かしません）"));
+					if (a.creature && !a.fixedCreature)
+						TextDisabled("%s", T("Creature (biped IK enabled)", "クリーチャー（二足歩行のIK有効）"));
+					if (a.fixedCreature) {
+						TextDisabled("%s", T("(fixed creature)", "（クリーチャーは動かしません）"));
 					} else {
 						// one labelled row per thing the override decides: the body (who moves), the hands (arm IK)
 						Indent();
@@ -533,8 +535,8 @@ namespace OAA::UI
 				{ { "Realtime (every frame)", "毎フレーム追従" }, { "Per stage (steady)", "ステージごとに固定（安定）" } });
 			EnumCombo("Who moves", "動かす側", "movemode", &g_cfg.moveMode,
 				{ { "Split between all", "全員で分担" }, { "Shorter actors", "背の低い側" }, { "Taller actors", "背の高い側" }, { "NPCs only", "NPCだけ" } });
-			Help("Mainly decides the sideways part. Up and down follow the poses: lying actors and creatures are never moved, standing actors only go down (bending the knees), and when one actor is on the floor and the other isn't, the one off the floor takes it all. To choose the actor yourself, use the page \"2. Running scenes\" during the scene.",
-				"主に横方向の分担を決めます。上下は姿勢で決まります。寝ている人とクリーチャーは動かさず、立っている人は下にだけ動き（膝を曲げる）、片方が床にいてもう片方が浮いているときは浮いている側が全部動きます。動かす人を自分で選ぶには、シーン中に「2. 実行中のシーン」ページを使ってください。");
+			Help("Mainly decides the sideways part. Up and down follow the poses: lying actors and fixed creatures keep their height, standing actors only go down (bending the knees), and when one actor is on the floor and the other isn't, the one off the floor takes it all. To choose the actor yourself, use the page \"2. Running scenes\" during the scene.",
+				"主に横方向の分担を決めます。上下は姿勢で決まります。寝ている人と固定されたクリーチャーは高さを変えず、立っている人は下にだけ動き（膝を曲げる）、片方が床にいてもう片方が浮いているときは浮いている側が全部動きます。動かす人を自分で選ぶには、シーン中に「2. 実行中のシーン」ページを使ってください。");
 			Slider("Strength", "補正の強さ", "strength", &g_cfg.strength, 0.0f, 2.0f);
 			Slider("Max offset", "移動の上限", "maxoffset", &g_cfg.maxOffset, 0.0f, 100.0f, "%.0f");
 
@@ -559,8 +561,8 @@ namespace OAA::UI
 				"多くの立ちシーンでOStimがヒールの持ち上げを外すため、靴が床に埋まります。立っている間はその持ち上げを戻します。");
 			EndDisabled();
 			Check("Align creature scenes", "クリーチャーとのシーンも補正する", "creatures", &g_cfg.creatures);
-			Help("The creature is never moved or bent; only the human actors adapt to it (body, legs, hands). Off = creature scenes are left alone.",
-				"クリーチャー側は動かさず、曲げもしません。人間側だけをクリーチャーに合わせます（体・脚・手）。オフにすると、クリーチャーとのシーンは何もしません。");
+			Help("Compatible bipeds can share the correction when biped IK is enabled. Off = creature scenes are left alone.",
+				"二足歩行のIKが有効な場合、対応するクリーチャーも補正されます。オフにすると、クリーチャーとのシーンは何もしません。");
 			Check("Align furniture scenes", "家具のシーンも補正する", "furniture", &g_cfg.furniture);
 			Help("OStim scenes on beds, chairs, benches, tables and walls. Per furniture type settings are in anchors.json (\"furniture\").",
 				"ベッド・椅子・ベンチ・テーブル・壁などを使うOStimのシーンです。家具の種類ごとの設定は anchors.json の \"furniture\" にあります。");
@@ -648,8 +650,8 @@ namespace OAA::UI
 					"この量（身長倍）までの小さな下げは膝だけで行い、それを超えた分だけ足を開きます。相手の足やふくらはぎの上には足を動かしません。");
 				EndDisabled();
 				Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
-				Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
-					"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、クリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
+				Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a fixed creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
+					"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、固定されたクリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
 				EndDisabled();
 			}
 
@@ -692,6 +694,8 @@ namespace OAA::UI
 
 			if (Section("Creatures", "クリーチャー", "seccreature", g_cfg.creatures)) {
 				BeginDisabled(!g_cfg.creatures);
+				Check("Biped IK (next scene)", "二足歩行のIK（次のシーンから）", "bipedik", &g_cfg.bipedIK);
+				Help("Enable body and limb correction on compatible non-player creatures from the next scene. Unsupported skeletons stay fixed.", "次のシーンから対応するクリーチャーの体と手足を補正します。プレイヤーと非対応の骨格は対象外です。");
 				int hm = g_cfg.creatureHeight;
 				const char* items[] = { T("Animation reference (1.0)", "アニメの基準（1.0）"), T("Measured skeleton scale", "スケルトンの実際の大きさ") };
 				if (Combo(L("Creature height", "クリーチャーの大きさ", "crheight").c_str(), &hm, items, 2)) {

@@ -144,6 +144,7 @@ namespace OAA
 		s.carryFallback = ReadInt(L"General", L"bCarryFallback", 1) != 0;
 		s.holdFallback = ReadInt(L"General", L"bHoldFallback", 1) != 0;
 		s.creatures = ReadInt(L"Creatures", L"bEnabled", 1) != 0;
+		s.bipedIK = ReadInt(L"Creatures", L"bBipedIK", 0) != 0;
 		s.creatureHeight = std::clamp(ReadInt(L"Creatures", L"iHeightMode", 0), 0, 1);
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
 		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
@@ -284,6 +285,7 @@ namespace OAA
 		WriteInt(L"General", L"bCarryFallback", carryFallback ? 1 : 0);
 		WriteInt(L"General", L"bHoldFallback", holdFallback ? 1 : 0);
 		WriteInt(L"Creatures", L"bEnabled", creatures ? 1 : 0);
+		WriteInt(L"Creatures", L"bBipedIK", bipedIK ? 1 : 0);
 		WriteInt(L"Creatures", L"iHeightMode", creatureHeight);
 		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);
 		WriteInt(L"SexLab", L"bHandRules", sexlabHands ? 1 : 0);
