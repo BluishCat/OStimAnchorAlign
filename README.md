@@ -47,7 +47,7 @@ action metadata:
   its legs and feet can carry. Not used with high heels.
   Since 0.13.13 also in oral scenes: a standing actor rises to a taller partner who sits or kneels and can't come down.
 - **Rising toward a partner who can't move** (since 0.12.1, `fStandRiseMax`): when a standing or
-  squatting actor's partner can't move up or down (lying on the floor, a creature), the standing one
+  squatting actor's partner can't move up or down (lying on the floor, a fixed creature), the standing one
   straightens the knees to go up, feet kept flat on the floor, e.g. a shorter actor squatting over a
   lying partner in cowgirl no longer sinks into the hips. At most `fStandRiseMax` (15) and what the
   knees can straighten.
@@ -83,7 +83,7 @@ action metadata:
   (a kiss during sex, where the hips come first), the neck and head turn so the mouth reaches it
   (Neck a part, Head the rest, at most `fMaxAngle`, default 30 degrees). A kiss is shared, the taller
   actor bending more. Kissing only by default; `bAllMouthRules = 1` adds oral, nipples and neck kisses.
-  Never on creatures or on the player in VR (unless `[VR] bMovePlayer = 1`). Actors on the floor are turned when they sit up (head
+  Disabled for fixed creatures and for the player in VR (unless `[VR] bMovePlayer = 1`). Actors on the floor are turned when they sit up (head
   `fUprightHeight` above the pelvis) or lie face down over the partner with the head off the floor
   (`fFaceDown`, `fHeadRestHeight`); lying on the back, side or front with the head down, the head is left alone.
 
@@ -110,7 +110,9 @@ action metadata:
 
 **Hands on breasts:** `fBreastUp` / `fBreastForward` under `[ArmIK]` move the hands up/down and forward/back (default 3 up). Raise them for bodies with bigger breasts than the animation expects.
 
-**Creatures:** with `[Creatures] bEnabled = 1` (default) scenes with creatures are aligned too. The creature is never moved or bent; only the human actors adapt to it (body, legs, hands). A creature counts as the size its animations were made for (`iHeightMode = 0`); `iHeightMode = 1` uses its measured skeleton scale instead. Creature bone names can be extended in `anchors.json` (`creatureBones`, `creatureHandTargets`).
+**Creatures:** with `[Creatures] bEnabled = 1` (default) scenes with creatures are aligned too. With `bBipedIK = 1` (off by default), compatible non-player bipeds can share the correction. The plugin checks both leg chains, pelvis, chest and neck-to-head hierarchy. Unsupported skeletons stay fixed. Set `bBipedIK = 0` before the next scene to keep all creatures fixed. A creature counts as the size its animations were made for (`iHeightMode = 0`); `iHeightMode = 1` uses its measured skeleton scale instead. Creature bone names can be extended in `anchors.json` (`creatureBones`, `creatureHandTargets`).
+
+For guessed SexLab contacts with a supported biped and no fixed creature, the entry distance uses 40% of the longer biped leg length at reference scale, capped at 55 units and never below the SexLab contact distance. A selected contact keeps the usual 1.3 multiplier. For up to 0.6 seconds it can exceed that range by up to 50%, with a 75-unit ceiling on this extra allowance. PPA vetoes and anchor conflicts still apply immediately.
 
 **SexLab (experimental):** SexLab only tags whole animations (Vaginal, Oral, Kissing, Handjob…) and doesn't say who does what in which stage. With `[SexLab] bEnabled = 1` (default) the rules are guessed from the tags and the genders of the positions (`sexlabTags` in `anchors.json`). Each guess is tried for every pair of actors, and only the pairing whose body parts the animation really brings together (within `fContactDistance` at reference height, default 20) is used, per stage. `bHandRules = 0` turns off arm IK for hand tags. SexLab animations carry no heights, so animations made for a height difference (Petite packs: small actor 0.8, partner 1.0) would be corrected twice; scenes with a tag listed in `sSkipHeightTags` (default `petite`, since 0.12.1) keep the actors' own heights as the reference: no height alignment there (hands, floor and furniture still work), while other scenes running at the same time are aligned as usual. No ESP is needed: the plugin reads SexLab's thread scripts directly when SexLab sends its stage events.
 
