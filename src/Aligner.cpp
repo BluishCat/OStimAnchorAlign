@@ -3036,6 +3036,7 @@ namespace OAA
 			RE::NiPoint3 r;
 			bool tiptoe = false;  // mouth to mouth: the shorter standing actor may go up on tiptoe
 			bool oral = false;    // mouth to groin: a standing actor may go up to a partner that can't come down
+			bool onPenis = false; // mouth on a penis (blowjob ...): in a 69 this one wins over the other mouth
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
@@ -3131,7 +3132,8 @@ namespace OAA
 			}
 			const auto posA = SP(boneA), posB = SP(boneB);
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, posA) - err(B, posB)), c.anchorA == "mouth" && c.anchorB == "mouth",
-				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus") });
+				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus"),
+				c.anchorA == "mouth" && c.anchorB == "penis" });
 			const auto gap = (refPos(A, posA) + A.base) - (refPos(B, posB) + B.base);
 			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
@@ -3596,6 +3598,20 @@ namespace OAA
 		// a standing actor lifted onto the furniture top (standing scenes on a bed) moves around that
 		// height instead of the scene's base: the regulariser pulls it there and the floor rules
 		// (tiptoe / leg drop limits) are measured from it
+		// 69 between actors of different sizes: the two mouths can't both be where the animation puts
+		// them (her mouth-to-vulva is shorter than his), and splitting the difference pushed the
+		// penis down her throat (BillyyLay692, 0.82 on 1.03). The mouth on the penis keeps its place;
+		// the other mouth is left to the neck IK, which can lift or turn the head to the vulva
+		for (const auto& p : rels) {
+			if (!p.onPenis || p.w <= 0.0f) {
+				continue;
+			}
+			for (auto& o : rels) {
+				if (&o != &p && o.oral && !o.onPenis && o.w > 0.0f && o.a == p.b && o.b == p.a) {
+					o.w = std::min(o.w, 0.25f * p.w);
+				}
+			}
+		}
 		std::vector<float> zPrior(n, 0.0f);
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];

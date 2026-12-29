@@ -68,6 +68,9 @@ namespace OAA
 				{ "neck", { { "NPC Neck [Neck]" } } },
 				{ "hip", { { pelvis } } },
 				{ "thigh", { { "NPC L FrontThigh", "NPC R FrontThigh" }, { "NPC L Thigh [LThg]", "NPC R Thigh [RThg]" } } },
+				// holding a leg grips anywhere from the thigh to the ankle (missionary: the knees/shins);
+				// the thigh bones alone were out of reach there, so the hand stayed in the leg
+				{ "leg", { { "NPC L Thigh [LThg]", "NPC R Thigh [RThg]", "NPC L Calf [LClf]", "NPC R Calf [RClf]" } } },
 				{ "hand", { { "NPC L Hand [LHnd]", "NPC R Hand [RHnd]" } } },
 				{ "arm", { { "NPC L Forearm [LLar]", "NPC R Forearm [RLar]" } } },
 				{ "foot", { { "NPC L Foot [Lft ]", "NPC R Foot [Rft ]" } } },
@@ -90,7 +93,8 @@ namespace OAA
 			hand({ "pattinghead", "strokinghead", "holdinghead", "holdingchin" }, "head");
 			hand({ "holdingneck" }, "neck");
 			hand({ "holdinghip" }, "hip");
-			hand({ "holdingthigh", "holdingleg" }, "thigh");
+			hand({ "holdingthigh" }, "thigh");
+			hand({ "holdingleg" }, "leg");
 			hand({ "holdinghand" }, "hand");
 			hand({ "holdingarm" }, "arm");
 			hand({ "holdingfoot" }, "foot");
