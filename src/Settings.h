@@ -112,7 +112,7 @@ namespace OAA
 		int updateHook = 1;  // 1 = run in Main::Update (main thread), 0 = directly in the HUD advance (legacy)
 		uint32_t pauseKey = 0xC5;       // DirectInput scan code, 0 = none
 		uint32_t pauseModifier = 0x2A;  // must be held with pauseKey, 0 = none
-		uint32_t markKey = 0xCF;        // writes "MARK" + the running scenes' stages to the log (End), 0 = none
+		uint32_t markKey = 0;           // writes "MARK" + the running scenes' stages to the log, 0 = none (End clashes with SexLab's end key)
 		int language = 0;               // menu language: 0 = auto (game language), 1 = English, 2 = Japanese, 3 = translation file
 		std::string languageFile;       // 3: file name (without .json) in SKSE/Plugins/OStimAnchorAlign/lang
 
