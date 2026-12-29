@@ -3351,8 +3351,11 @@ namespace OAA
 		{
 			auto& links = a_state.groupLinks;
 			const bool choose = a_state.timer < cfg.settleSeconds + cfg.sampleSeconds || links.empty();
-			if (!cfg.groupFallback || n < 3 || anyCreature || rels.empty()) {
+			if (!cfg.groupFallback || n < 3 || anyCreature) {
 				links.clear();
+			} else if (rels.empty()) {
+				// no rule this frame (pair still apart, candidate dropped): add nothing, but keep the chosen
+				// pairs, or the next frame starts a fresh choice and an equal-distance tie flips the pair
 			} else if (choose) {
 				const auto prev = links;  // hysteresis: keep the pair in use unless another is clearly closer
 				links.clear();
@@ -3421,7 +3424,8 @@ namespace OAA
 				}
 			}
 			std::string desc, key;  // key: pairs only (the distance changes every frame while measuring)
-			for (const auto& l : links) {
+			const bool groupActive = !rels.empty();  // the fallback only adds to existing rules
+			for (const auto& l : groupActive ? links : std::vector<ThreadState::GroupLink>{}) {
 				auto& U = a_state.actors[l.u];
 				auto& P = a_state.actors[l.p];
 				const auto ou = U.root ? U.root->GetObjectByName(l.boneU) : nullptr;
@@ -3433,7 +3437,7 @@ namespace OAA
 				desc += std::format(" actor {} {} -> actor {} {} ({:.1f} apart)", l.u, l.boneU, l.p, l.boneP, l.dist);
 				key += std::format("{}:{}>{}:{};", l.u, l.boneU, l.p, l.boneP);
 			}
-			if (a_state.timer >= cfg.settleSeconds && key != a_state.groupLogged) {
+			if (groupActive && a_state.timer >= cfg.settleSeconds && key != a_state.groupLogged) {
 				if (!desc.empty()) {
 					logger::info("thread {} node '{}' no rule reaches an actor: group fallback keeps the nearest body contact (w0.4):{}", a_state.threadID,
 						a_state.nodeID, desc);

@@ -793,6 +793,8 @@ namespace OAA::UI
 				if (const auto third = TestScene::ThirdName(); !third.empty()) {
 					TextDisabled("%s", std::format("{}: {}", T("3rd actor", "3人目"), third).c_str());
 				}
+				Help("For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot.",
+					"3人用のシーンID向けです。3人目をコンソールで選んでこのボタンを押し、開始する前に相手をコンソールで選び直してください（例：prid <フォームID>）。3人目はシーンの最後の位置に入ります。");
 				// the buttons below need a scene id: greyed out (with a hint) instead of doing nothing
 				BeginDisabled(!ostimScene[0]);
 				if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {

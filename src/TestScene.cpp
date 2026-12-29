@@ -262,6 +262,12 @@ namespace OAA::TestScene
 			}
 			// 3-actor scene id and a third actor set: [male, female, third] (OA3PP: actor 2 is the third woman)
 			auto third = g_third.get();
+			if (!a_animation.empty() && third && third.get() == partner && SceneScales::GetLayout(a_animation).size() == 3) {
+				// the console selection still points at the 3rd actor, so PickPartner took it as the partner too
+				SetStatus(std::format("the partner and the 3rd actor are the same ({}): select the partner in the console (e.g. prid <formID>), then start again",
+					Describe(partner)));
+				return;
+			}
 			const bool three = !a_animation.empty() && third && third.get() != partner && third.get() != player && !third->IsDead() &&
 			                   SceneScales::GetLayout(a_animation).size() == 3;
 			if (three) {

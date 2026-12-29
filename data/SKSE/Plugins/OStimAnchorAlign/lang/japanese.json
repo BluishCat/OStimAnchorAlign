@@ -184,6 +184,7 @@
     "Console-selected actor = 3rd actor": "コンソールで選んだ人を3人目にする",
     "Clear 3rd actor": "3人目を外す",
     "3rd actor": "3人目",
+    "For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot.": "3人用のシーンID向けです。3人目をコンソールで選んでこのボタンを押し、開始する前に相手をコンソールで選び直してください（例：prid <フォームID>）。3人目はシーンの最後の位置に入ります。",
     "Start this OStim scene": "このOStimシーンで開始",
     "Warp to it (Papyrus)": "このシーンへワープ（Papyrus）",
     "Warp and end at once": "ワープして即終了",

@@ -185,6 +185,7 @@
     "Console-selected actor = 3rd actor": "Console-selected actor = 3rd actor",
     "Clear 3rd actor": "Clear 3rd actor",
     "3rd actor": "3rd actor",
+    "For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot.": "For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot.",
     "Start this OStim scene": "Start this OStim scene",
     "Warp to it (Papyrus)": "Warp to it (Papyrus)",
     "Warp and end at once": "Warp and end at once",
