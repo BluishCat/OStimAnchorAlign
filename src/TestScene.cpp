@@ -11,6 +11,8 @@ namespace OAA::TestScene
 		std::mutex g_lock;
 		std::string g_status;
 		std::vector<RE::ActorHandle> g_spawned;
+		RE::ActorHandle g_third;   // third actor for 3-actor scenes (set from the console selection)
+		std::string g_thirdName;
 
 		void SetStatus(std::string a_text)
 		{
@@ -258,14 +260,25 @@ namespace OAA::TestScene
 				SetStatus(std::format("OStim has no scene '{}' (check the id, e.g. OARE_StandingHoldingSexKiss)", a_animation));
 				return;
 			}
+			// 3-actor scene id and a third actor set: [male, female, third] (OA3PP: actor 2 is the third woman)
+			auto third = g_third.get();
+			const bool three = !a_animation.empty() && third && third.get() != partner && third.get() != player && !third->IsDead() &&
+			                   SceneScales::GetLayout(a_animation).size() == 3;
+			if (three) {
+				order.push_back(third.get());
+			}
 			int32_t id = a_animation.empty() ? Bridge::StartScene(order) : Bridge::StartSceneAt(order, a_animation);
+			if (id == -2 && three) {
+				std::swap(order[0], order[1]);
+				id = Bridge::StartSceneAt(order, a_animation);
+			}
 			if (id == -2 && order.size() == 2) {
 				// OStim refuses a scene whose actor slots the actors don't fit (intended sex, penis /
 				// vagina requirements): try the other way round before giving up
 				std::swap(order[0], order[1]);
 				id = Bridge::StartSceneAt(order, a_animation);
 			}
-			const auto who = std::format("{} ({}{}{}){}", Describe(partner), how, partner->IsInCombat() ? ", in combat" : "",
+			const auto who = std::format("{}{} ({}{}{}){}", Describe(partner), three ? std::format(" + 3rd {}", Describe(third.get())) : ""s, how, partner->IsInCombat() ? ", in combat" : "",
 				partner->IsHostileToActor(player) ? ", hostile" : "", a_animation.empty() ? ""s : std::format(", scene '{}'", a_animation));
 			if (id == -2) {
 				SetStatus(std::format("OStim won't start '{}' with {} and the player in either order: the actors don't fit its slots (check the sexes the scene needs, e.g. male + female, and OStim's 'intended sex only' option)", a_animation, Describe(partner)));
@@ -415,6 +428,43 @@ namespace OAA::TestScene
 			SetStatus(std::format("listing SexLab P+ scenes for the player and {} ({})", Describe(partner), how));
 			SexLab::RefreshAnimations({ player->GetHandle(), partner->GetHandle() });
 		});
+	}
+
+	void SetThird()
+	{
+		SKSE::GetTaskInterface()->AddTask([]() {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			auto sel = RE::Console::GetSelectedRef();
+			auto actor = sel ? sel->As<RE::Actor>() : nullptr;
+			if (!actor || actor == player || actor->IsDead()) {
+				SetStatus("3rd actor: select a living NPC in the console first");
+				return;
+			}
+			g_third = actor->GetHandle();
+			{
+				std::scoped_lock l(g_lock);
+				g_thirdName = Describe(actor);
+			}
+			SetStatus(std::format("3rd actor set: {} (used by 3-actor scene ids)", Describe(actor)));
+		});
+	}
+
+	void ClearThird()
+	{
+		SKSE::GetTaskInterface()->AddTask([]() {
+			g_third = {};
+			{
+				std::scoped_lock l(g_lock);
+				g_thirdName.clear();
+			}
+			SetStatus("3rd actor cleared");
+		});
+	}
+
+	std::string ThirdName()
+	{
+		std::scoped_lock l(g_lock);
+		return g_thirdName;
 	}
 
 	void Cleanup()

@@ -36,6 +36,10 @@ namespace OAA::TestScene
 	// reads the SexLab animations for the picker (P+: the scenes that fit the player and the
 	// partner Start would use); SexLab::Animations() has them a few frames later
 	void LoadSexLabAnimations();
+	// 3-actor OStim scene ids: the console-selected actor becomes the third actor (slot 2)
+	void SetThird();
+	void ClearThird();
+	std::string ThirdName();  // empty = none
 	// delete every creature spawned by Spawn()
 	void Cleanup();
 

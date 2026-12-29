@@ -80,6 +80,7 @@ namespace OAA
 		bool heelAware = true;  // treat high-heel lift as part of the height difference
 		bool restoreHeels = true;  // give the heel lift back to standing actors when OStim removed it
 		bool holdFallback = true;   // a stage with no contact rules where two standing actors hold each other (only hand actions such as holdingbody): keep their chests at the reference-height relation, like an embrace
+		bool groupFallback = true;  // 3+ actors: an actor no rule reaches (the scene declares nothing between it and the others) keeps its nearest body contact at the reference-height relation
 		bool carryFallback = true;  // a stage with no contact rules where a standing actor holds the other off the floor: align the carried actor to the carrier's arms
 		bool sceneScale = true;    // OStim scenes made for a height difference ("scale" in the scene file) keep it
 		bool creatures = true;       // align scenes with creatures (fixed creatures stay put, humans adapt)

@@ -577,6 +577,8 @@ namespace OAA
 		state.beyondReach.clear();
 		state.carryLogged = -1;
 		state.holdLogged = -1;
+		state.groupLinks.clear();
+		state.groupLogged.clear();
 		const auto count = static_cast<int32_t>(state.actors.size());
 		std::string summary;
 		for (const auto& act : actions) {
@@ -3337,6 +3339,108 @@ namespace OAA
 					logger::info("thread {} node '{}' hold fallback off", a_state.threadID, a_state.nodeID);
 				}
 				a_state.holdLogged = holdNow;
+			}
+		}
+
+		// [General] bGroupFallback: with 3+ actors the scene file may declare nothing between one actor
+		// and the others (OA3PP Standing Rear Sex F2 Hold F1: actor 1 leans on actor 2, whose only
+		// actions have no target), so no rule reached that actor and a taller one stood upright.
+		// Such an actor keeps its nearest body contact with another actor at the reference-height
+		// relation (w0.4, like an embrace). Torso/head pairs come first; a hand on a body counts
+		// 10 units further away (arms swing). Chosen while the stage is measured, then kept.
+		{
+			auto& links = a_state.groupLinks;
+			const bool choose = a_state.timer < cfg.settleSeconds + cfg.sampleSeconds || links.empty();
+			if (!cfg.groupFallback || n < 3 || anyCreature || rels.empty()) {
+				links.clear();
+			} else if (choose) {
+				const auto prev = links;  // hysteresis: keep the pair in use unless another is clearly closer
+				links.clear();
+				const auto ni = static_cast<int32_t>(n);
+				std::vector<bool> linked(n, false);
+				for (const auto& r : rels) {
+					linked[r.a] = linked[r.b] = true;
+				}
+				static constexpr std::array<const char*, 6> kTorso{ "NPC Head [Head]", "NPC Spine2 [Spn2]", "NPC Spine1 [Spn1]", "NPC Pelvis [Pelv]",
+					"NPC L Thigh [LThg]", "NPC R Thigh [RThg]" };
+				static constexpr std::array<const char*, 2> kHands{ "NPC L Hand [LHnd]", "NPC R Hand [RHnd]" };
+				constexpr float kReach = 20.0f;        // at reference height
+				constexpr float kHandPenalty = 10.0f;  // a hand on a body ranks this much further away
+				for (int32_t u = 0; u < ni; ++u) {
+					const auto& U = a_state.actors[u];
+					if (linked[u] || !U.root) {
+						continue;
+					}
+					ThreadState::GroupLink best;
+					float bestScore = std::numeric_limits<float>::max();
+					const ThreadState::GroupLink* kept = nullptr;
+					float keptScore = std::numeric_limits<float>::max();
+					float keptDist = 0.0f;
+					for (const auto& l : prev) {
+						if (l.u == u) {
+							kept = &l;
+						}
+					}
+					auto consider = [&](int32_t p, const char* bu, const char* bp, bool hand) {
+						const auto& P = a_state.actors[p];
+						const auto ou = U.root->GetObjectByName(bu);
+						const auto op = P.root->GetObjectByName(bp);
+						if (!ou || !op) {
+							return;
+						}
+						const float d = ((refPos(U, SP(ou)) + U.base) - (refPos(P, SP(op)) + P.base)).Length();
+						const float score = d + (hand ? kHandPenalty : 0.0f);
+						if (kept && kept->p == p && kept->boneU == bu && kept->boneP == bp && d <= kReach) {
+							keptScore = score;
+							keptDist = d;
+						}
+						if (d <= kReach && score < bestScore) {
+							bestScore = score;
+							best = { u, p, bu, bp, d };
+						}
+					};
+					for (int32_t p = 0; p < ni; ++p) {
+						if (p == u || !a_state.actors[p].root) {
+							continue;
+						}
+						for (const auto bu : kTorso) {
+							for (const auto bp : kTorso) consider(p, bu, bp, false);
+							for (const auto bp : kHands) consider(p, bu, bp, true);
+						}
+						for (const auto bu : kHands)
+							for (const auto bp : kTorso) consider(p, bu, bp, true);
+					}
+					constexpr float kSwitchMargin = 3.0f;
+					if (kept && keptScore < std::numeric_limits<float>::max() && !(bestScore < keptScore - kSwitchMargin)) {
+						auto k = *kept;
+						k.dist = keptDist;
+						links.push_back(k);
+					} else if (best.u >= 0) {
+						links.push_back(best);
+					}
+				}
+			}
+			std::string desc, key;  // key: pairs only (the distance changes every frame while measuring)
+			for (const auto& l : links) {
+				auto& U = a_state.actors[l.u];
+				auto& P = a_state.actors[l.p];
+				const auto ou = U.root ? U.root->GetObjectByName(l.boneU) : nullptr;
+				const auto op = P.root ? P.root->GetObjectByName(l.boneP) : nullptr;
+				if (!ou || !op) {
+					continue;
+				}
+				rels.push_back({ l.u, l.p, 0.4f, -(err(U, SP(ou)) - err(P, SP(op))) });
+				desc += std::format(" actor {} {} -> actor {} {} ({:.1f} apart)", l.u, l.boneU, l.p, l.boneP, l.dist);
+				key += std::format("{}:{}>{}:{};", l.u, l.boneU, l.p, l.boneP);
+			}
+			if (a_state.timer >= cfg.settleSeconds && key != a_state.groupLogged) {
+				if (!desc.empty()) {
+					logger::info("thread {} node '{}' no rule reaches an actor: group fallback keeps the nearest body contact (w0.4):{}", a_state.threadID,
+						a_state.nodeID, desc);
+				} else {
+					logger::info("thread {} node '{}' group fallback off", a_state.threadID, a_state.nodeID);
+				}
+				a_state.groupLogged = key;
 			}
 		}
 

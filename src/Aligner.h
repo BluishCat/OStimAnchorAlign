@@ -362,6 +362,15 @@ namespace OAA
 			std::string pickNotes;  // why candidates were dropped / PPA contacts that were ignored, for the log
 			int32_t carryLogged = -1;
 			int32_t holdLogged = -1;  // hold fallback last logged: holder * 8 + held, -1 = off
+			struct GroupLink
+			{
+				int32_t u = -1, p = -1;  // actor no rule reaches -> nearest other actor
+				const char* boneU = nullptr;
+				const char* boneP = nullptr;
+				float dist = 0.0f;  // at reference height
+			};
+			std::vector<GroupLink> groupLinks;  // group fallback: chosen during settle + sampling, then kept for the stage
+			std::string groupLogged;            // group fallback last logged
 			std::string carryPairs;
 			int32_t carryCarrier = -1, carryCarried = -1;  // carry fallback active this frame: the carrier's hands hold the carried body (arm IK)  // carry fallback: carrier arm bone -> nearest carried bone (log)  // carry fallback last logged: carried * 8 + carrier, -1 = off
 			std::string heightSkipTag;  // non-empty: the scene was animated for these actors' heights (matched tag), no height alignment

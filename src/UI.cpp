@@ -778,11 +778,21 @@ namespace OAA::UI
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
 					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
-					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF" };
+					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1" };
 				if (Combo(L("OStim scene preset (kisses, carrying, oral, holding)", "OStimシーンのプリセット（キス・抱き上げ・オーラル・抱擁）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
 				InputText(L("OStim scene id", "OStimのシーンID", "ostimscene").c_str(), ostimScene, sizeof(ostimScene));
+				if (Button(L("Console-selected actor = 3rd actor", "コンソールで選んだ人を3人目にする", "testthird").c_str())) {
+					TestScene::SetThird();
+				}
+				SameLine();
+				if (Button(L("Clear 3rd actor", "3人目を外す", "testthirdclear").c_str())) {
+					TestScene::ClearThird();
+				}
+				if (const auto third = TestScene::ThirdName(); !third.empty()) {
+					TextDisabled("%s", std::format("{}: {}", T("3rd actor", "3人目"), third).c_str());
+				}
 				// the buttons below need a scene id: greyed out (with a hint) instead of doing nothing
 				BeginDisabled(!ostimScene[0]);
 				if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
@@ -899,6 +909,9 @@ namespace OAA::UI
 			Check("Align standing holds without body contact", "体の接触の指定がない立ったままの抱擁も合わせる", "hold", &g_cfg.holdFallback);
 			Help("Some standing stages only declare hands on the partner's body (e.g. OStim Standing Holding / Holding From Behind), so nothing evened out the height and a taller actor stood upright over a shorter partner. With this on, their chests are kept together as in an embrace and the taller actor bends down.",
 				"立ったままのステージには、相手の体に手を添えることしか指定がないものがあります（例：OStimのStanding Holding / Holding From Behind）。そのままでは身長差が補正されず、背の高い人が背の低い相手の上で棒立ちになります。オンにすると、抱擁と同じように胸の高さを合わせ、背の高い人がかがみます。");
+			Check("Align actors a group scene leaves out", "グループシーンで取り残された人も合わせる", "group", &g_cfg.groupFallback);
+			Help("In scenes with three or more actors, the scene file sometimes declares nothing between one actor and the others (e.g. one woman only leaning on the second), so that actor got no correction and a taller one stood upright. With this on, such an actor keeps its nearest body contact (head, chest, pelvis or hands) as in the animation and bends down too.",
+				"3人以上のシーンでは、ある人と他の人の間に何も指定がないことがあります（例：1人目が2人目に寄りかかるだけ）。その人は補正されず、背が高いと棒立ちのままでした。オンにすると、アニメ上でいちばん近い体の接触（頭・胸・腰・手）を保つように合わせ、その人もかがみます。");
 			BeginDisabled(!g_cfg.armIK);
 			Check("Skip arms whose meshes can't follow", "皮膚が追従できない腕には使わない", "skipskin", &g_cfg.skipUnboundSkin);
 			Help("Some meshes (the vanilla male body, vanilla hands, many vanilla outfits) skin the forearm and fingers in a way that can't follow arm IK: the arm stretches and tears. Arm IK is then skipped for that arm.",
