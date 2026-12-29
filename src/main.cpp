@@ -211,6 +211,21 @@ namespace
 					continue;
 				}
 				const auto cfg = OAA::Settings::Load();
+				if (cfg.markKey != 0 && button->GetIDCode() == cfg.markKey && !OAA::UI::IsCapturingKey() && !OAA::UI::IsMenuOpen()) {
+					if (auto ui = RE::UI::GetSingleton(); ui && ui->IsMenuOpen(RE::Console::MENU_NAME)) {
+						continue;
+					}
+					// "this looks wrong here": the user can't tell stages apart, the log can
+					std::string what;
+					for (const auto& s : OAA::Aligner::Get().RunningScenes()) {
+						what += (what.empty() ? "" : ", ") + s.nodeID;
+					}
+					static int marks = 0;
+					++marks;
+					logger::info("MARK {} by hotkey: {}", marks, what.empty() ? "(no scene running)" : what);
+					RE::SendHUDMessage::ShowHUDMessage(std::format("OAA mark {}", marks).c_str());
+					continue;
+				}
 				if (cfg.pauseKey == 0 || button->GetIDCode() != cfg.pauseKey) {
 					continue;
 				}

@@ -123,6 +123,7 @@ namespace OAA
 		s.maxSpineLean = std::clamp(ReadFloat(L"ArmIK", L"fMaxSpineLean", s.maxSpineLean), 0.0f, 60.0f);
 		s.pauseKey = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseKey", 0xC5), 0, 0xFF));
 		s.pauseModifier = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iPauseModifier", 0x2A), 0, 0xFF));
+		s.markKey = static_cast<uint32_t>(std::clamp(ReadInt(L"General", L"iMarkKey", 0xCF), 0, 0xFF));
 		s.language = std::clamp(ReadInt(L"General", L"iLanguage", 0), 0, 3);
 		for (const wchar_t c : ReadRaw(L"General", L"sLanguageFile")) {
 			if (c < 0x80) {
