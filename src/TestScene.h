@@ -36,6 +36,8 @@ namespace OAA::TestScene
 	// reads the SexLab animations for the picker (P+: the scenes that fit the player and the
 	// partner Start would use); SexLab::Animations() has them a few frames later
 	void LoadSexLabAnimations();
+	// Flower Girls (diagnostic): FlowerGirls::SceneKinds()[a_kind] with the player and the partner Start would use
+	void StartFlowerGirls(int a_kind);
 	// 3-actor OStim scene ids: the console-selected actor becomes the third actor (slot 2)
 	void SetThird();
 	void ClearThird();

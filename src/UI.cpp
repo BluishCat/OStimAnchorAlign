@@ -1,6 +1,7 @@
 #include "UI.h"
 
 #include "Aligner.h"
+#include "FlowerGirlsBridge.h"
 #include "OStimBridge.h"
 #include "PPABridge.h"
 #include "Settings.h"
@@ -816,6 +817,19 @@ namespace OAA::UI
 					"このシーンID（.json を除いたシーンファイル名）から直接OStimを開始します。相手は「シーン開始」と同じ選び方で、男性を男性側の位置に入れます。");
 				Help("Warp: changes the running player scene to this id through Papyrus OThread.WarpTo, the way other mods do. Warp and end at once: also calls OThread.Stop right after (stress test for scene changes and scene end overlapping). Wait ~15 s after \"Start this OStim scene\": until then the test keeps warping back to the start scene.",
 					"ワープ：実行中のプレイヤーのシーンを、他のMODと同じくPapyrusの OThread.WarpTo でこのIDに切り替えます。ワープして即終了：直後に OThread.Stop も呼びます（シーン切り替えと終了が重なる場合の負荷テスト）。「このOStimシーンで開始」の後は15秒ほど待ってください。それまではテストが開始シーンへ戻します。");
+			}
+			if (FlowerGirls::Loaded()) {
+				static int fgKind = 0;
+				std::vector<const char*> fgNames;
+				for (const auto& k : FlowerGirls::SceneKinds()) {
+					fgNames.push_back(T(k.en, k.ja));
+				}
+				Combo(L("Flower Girls scene (test)", "Flower Girls のシーン（テスト）", "fgkind").c_str(), &fgKind, fgNames.data(), static_cast<int>(fgNames.size()));
+				if (Button(L("Start Flower Girls scene", "Flower Girls シーン開始", "fgstart").c_str())) {
+					TestScene::StartFlowerGirls(fgKind);
+				}
+				Help("Diagnostic: starts the scene through Flower Girls' own script with the player and the partner (same choice as \"Start scene\"). Flower Girls picks the roles from the sexes. Its animation events are written to the log.",
+					"診断用：Flower Girls 自身のスクリプトで、プレイヤーと相手（「シーン開始」と同じ選び方）のシーンを始めます。役は性別から Flower Girls が決めます。アニメのイベントはログに書かれます。");
 			}
 			static std::string slAnim;  // picked SexLab animation (empty = random)
 			if (SexLab::IsConnected()) {

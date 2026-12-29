@@ -1,5 +1,6 @@
 #include "Aligner.h"
 #include "Environment.h"
+#include "FlowerGirlsBridge.h"
 #include "OStimBridge.h"
 #include "NSTBridge.h"
 #include "PPABridge.h"
@@ -248,6 +249,7 @@ namespace
 		switch (a_msg->type) {
 		case SKSE::MessagingInterface::kPostPostLoad:
 			g_mainThread = std::this_thread::get_id();  // plugin messages arrive on the main thread
+			OAA::FlowerGirls::SetMainThread(g_mainThread);
 			g_useTask = OAA::Settings::Load().updateHook == 1;
 			logger::info("per-frame work runs {}", g_useTask ? "in Main::Update (main thread)" : "directly in the HUD advance (legacy)");
 			{
@@ -286,6 +288,7 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			OAA::SexLab::OnDataLoaded();
+			OAA::FlowerGirls::OnDataLoaded();
 			OAA::Environment::LogStartup();
 			OAA::Environment::LogSettingsIfChanged(OAA::Settings::Load());
 			break;

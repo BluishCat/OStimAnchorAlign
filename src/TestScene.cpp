@@ -1,5 +1,6 @@
 #include "TestScene.h"
 
+#include "FlowerGirlsBridge.h"
 #include "OStimBridge.h"
 #include "SceneScales.h"
 #include "SexLabBridge.h"
@@ -433,6 +434,29 @@ namespace OAA::TestScene
 			}
 			SetStatus(std::format("listing SexLab P+ scenes for the player and {} ({})", Describe(partner), how));
 			SexLab::RefreshAnimations({ player->GetHandle(), partner->GetHandle() });
+		});
+	}
+
+	void StartFlowerGirls(int a_kind)
+	{
+		SKSE::GetTaskInterface()->AddTask([a_kind]() {
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (!player) {
+				return;
+			}
+			std::string how;
+			const auto partner = PickPartner(player, how);
+			if (!partner) {
+				SetStatus("Flower Girls: no partner: select an actor in the console first");
+				return;
+			}
+			const auto& kinds = FlowerGirls::SceneKinds();
+			const auto what = a_kind >= 0 && a_kind < static_cast<int>(kinds.size()) ? kinds[a_kind].function : "?";
+			if (const auto err = FlowerGirls::StartScene(a_kind, player, partner); !err.empty()) {
+				SetStatus(std::format("Flower Girls {} with {} ({}): {}", what, Describe(partner), how, err));
+				return;
+			}
+			SetStatus(std::format("Flower Girls {} requested with {} ({})", what, Describe(partner), how));
 		});
 	}
 
