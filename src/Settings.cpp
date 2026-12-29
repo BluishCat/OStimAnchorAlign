@@ -136,6 +136,7 @@ namespace OAA
 		s.neckAllMouth = ReadInt(L"NeckIK", L"bAllMouthRules", 0) != 0;
 		s.neckMaxAngle = std::clamp(ReadFloat(L"NeckIK", L"fMaxAngle", s.neckMaxAngle), 0.0f, 60.0f);
 		s.neckReach = std::clamp(ReadFloat(L"NeckIK", L"fReach", s.neckReach), 1.0f, 100.0f);
+		s.lipDrop = std::clamp(ReadFloat(L"NeckIK", L"fLipDrop", s.lipDrop), -1.0f, 8.0f);
 		s.neckSmoothSeconds = std::clamp(ReadFloat(L"NeckIK", L"fSmoothSeconds", s.neckSmoothSeconds), 0.0f, 5.0f);
 		s.neckUpright = std::clamp(ReadFloat(L"NeckIK", L"fUprightHeight", s.neckUpright), 0.0f, 100.0f);
 		s.neckFaceDown = std::clamp(ReadFloat(L"NeckIK", L"fFaceDown", s.neckFaceDown), -1.0f, 1.0f);
@@ -280,6 +281,7 @@ namespace OAA
 		WriteInt(L"NeckIK", L"bAllMouthRules", neckAllMouth ? 1 : 0);
 		WriteFloat(L"NeckIK", L"fMaxAngle", neckMaxAngle);
 		WriteFloat(L"NeckIK", L"fReach", neckReach);
+		WriteFloat(L"NeckIK", L"fLipDrop", lipDrop);
 		WriteFloat(L"NeckIK", L"fSmoothSeconds", neckSmoothSeconds);
 		WriteFloat(L"NeckIK", L"fUprightHeight", neckUpright);
 		WriteFloat(L"NeckIK", L"fFaceDown", neckFaceDown);

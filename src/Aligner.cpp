@@ -1087,7 +1087,42 @@ namespace OAA
 				const auto gap = ref(A, pa->world.translate) - ref(B, pb->world.translate);
 				const float d = gap.Length();
 				// where A's mouth should be: the reference gap, scaled with the target's size
-				const auto r = pb->world.translate + gap * B.RefRatio() - pa->world.translate;
+				auto r = pb->world.translate + gap * B.RefRatio() - pa->world.translate;
+				// mouth on a penis: the depth along the shaft follows the animation, but across the
+				// shaft the lips go onto it. Keeping the reference gap there left the shaft ~3 below
+				// the mouth point of a smaller head, i.e. in her chin (0.82 on 1.03, BillyyLay692)
+				if (!mutual && c.anchorB == "penis" && cfg.lipDrop >= 0.0f && A.neck.bones[1]) {
+					static const char* kGen[] = { "NPC Genitals01 [Gen01]", "NPC Genitals02 [Gen02]", "NPC Genitals03 [Gen03]", "NPC Genitals04 [Gen04]",
+						"NPC Genitals05 [Gen05]", "NPC Genitals06 [Gen06]" };
+					std::vector<RE::NiPoint3> shaft;
+					for (const auto nm : kGen) {
+						if (const auto b = B.root->GetObjectByName(nm)) {
+							shaft.push_back(b->world.translate);
+						}
+					}
+					const auto head = A.neck.bones[1].get();
+					const auto lip = pa->world.translate + head->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -cfg.lipDrop } * head->world.scale;
+					float bestD = 1e9f;
+					RE::NiPoint3 q{}, u{};
+					for (size_t k = 0; k + 1 < shaft.size(); ++k) {
+						const auto ab = shaft[k + 1] - shaft[k];
+						const float len2 = ab.SqrLength();
+						if (len2 < 1e-6f) {
+							continue;
+						}
+						const float t = std::clamp((lip - shaft[k]).Dot(ab) / len2, 0.0f, 1.0f);
+						const auto p = shaft[k] + ab * t;
+						if ((p - lip).Length() < bestD) {
+							bestD = (p - lip).Length();
+							q = p;
+							u = ab / std::sqrt(len2);
+						}
+					}
+					if (bestD < 0.5f * cfg.neckReach * A.height) {
+						const auto across = (q - lip) - u * (q - lip).Dot(u);
+						r = u * r.Dot(u) + across;
+					}
+				}
 				float sa = 1.0f, sb = 0.0f;
 				if (mutual) {
 					if (ea && eb) {

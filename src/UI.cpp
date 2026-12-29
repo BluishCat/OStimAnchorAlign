@@ -693,6 +693,9 @@ namespace OAA::UI
 				BeginDisabled(!g_cfg.neckIK);
 				Slider("Max neck/head turn (deg)", "首と頭の回転の上限（度）", "neckmax", &g_cfg.neckMaxAngle, 0.0f, 60.0f, "%.0f");
 				Slider("Touch distance", "触れているとみなす距離", "neckreach", &g_cfg.neckReach, 1.0f, 50.0f, "%.0f");
+				Slider("Oral: shaft below the mouth point", "オーラル：口の基準点からペニスを通す位置（下向き）", "lipdrop", &g_cfg.lipDrop, -1.0f, 6.0f, "%.1f");
+				Help("A mouth on a penis is turned so the shaft passes this far below the head's mouth point (which sits in front of the face, above the lips), measured on the head. Higher = the penis enters lower (toward the chin), lower = higher (toward the nose). -1 = off: the mouth keeps the animation's distance to the penis as before.",
+					"ペニスをくわえる口は、頭の口の基準点（顔の少し前、唇より上にある）からこの量だけ下をペニスが通るように向きを合わせます。大きくすると顎寄り、小さくすると鼻寄りに入ります。-1 = オフ（従来どおりアニメの距離を保つ）。");
 				Slider("Neck smoothing (s)", "首のなめらかさ（秒）", "necksmooth", &g_cfg.neckSmoothSeconds, 0.0f, 1.0f);
 				Slider("Upright: head above pelvis", "上体が起きているとみなす頭と腰の高さの差", "neckupright", &g_cfg.neckUpright, 0.0f, 80.0f, "%.0f");
 				Slider("Face down below", "顔が下向きとみなす値", "neckfacedown", &g_cfg.neckFaceDown, -1.0f, 1.0f, "%.2f");

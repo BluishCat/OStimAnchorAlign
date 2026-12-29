@@ -74,6 +74,7 @@ namespace OAA
 		bool neckAllMouth = false;       // ... for every mouth rule, not just kissing (mouth to mouth)
 		float neckMaxAngle = 30.0f;      // degrees, Neck + Head together
 		float neckReach = 15.0f;         // mouth counts as touching within this (x scale) at reference height
+		float lipDrop = 1.7f;            // mouth on a penis: the shaft goes this far below the head's magic node (the lips), head units; <0 = off
 		float neckSmoothSeconds = 0.15f;
 		float neckUpright = 30.0f;       // lying-class actors: head this far (x scale) above the pelvis = upright (sitting), turned
 		float neckFaceDown = -0.4f;      // horizontal actors: face direction z at or below this = face down (on top), turned
