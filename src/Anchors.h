@@ -49,6 +49,10 @@ namespace OAA
 		};
 		std::vector<PositionTagRule> sexlabPositionTags;
 
+		// Flower Girls: lower-case animation group ("missionary_1", "billyy_3pdp1") -> SexLab tags
+		// (keys of sexlabTags) used instead of the ones guessed from the group name
+		std::unordered_map<std::string, std::vector<std::string>> flowerGirlsGroups;
+
 		// OStim furniture types (lower-case ids; a type without an entry uses its super type's,
 		// then "default"): enabled = align scenes on this furniture at all, probe = measure the
 		// furniture surface under the body (classification + lifting sunk bodies out)

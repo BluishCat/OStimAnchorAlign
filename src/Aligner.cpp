@@ -1,5 +1,6 @@
 #include "Aligner.h"
 #include "Environment.h"
+#include "FlowerGirlsBridge.h"
 
 #include "LegIK.h"
 #include "NSTBridge.h"
@@ -469,6 +470,16 @@ namespace OAA
 			_anchorsLoaded = true;
 		}
 
+		// tag-guessed scenes: SexLab, or Flower Girls with its own switch and tag table override
+		const bool tagScene = FlowerGirls::IsThread(a_snapshot.threadID) ? settings.flowerGirls : settings.sexlab;
+		if (!a_snapshot.flowerGirlsGroup.empty()) {
+			if (const auto it = _anchors.flowerGirlsGroups.find(a_snapshot.flowerGirlsGroup); it != _anchors.flowerGirlsGroups.end()) {
+				a_snapshot.tags = it->second;
+				a_snapshot.sceneTags = it->second;
+				logger::info("thread {} '{}': tags from anchors.json flowerGirlsGroups", a_snapshot.threadID, a_snapshot.nodeID);
+			}
+		}
+
 		auto& state = _threads[a_snapshot.threadID];
 		state.threadID = a_snapshot.threadID;
 		state.nodeID = a_snapshot.nodeID;
@@ -514,7 +525,7 @@ namespace OAA
 			// SexLab animations made for a height difference (Petite packs) carry no heights, only a tag:
 			// keep the actors' own heights as the reference, so the height difference is not corrected
 			std::string skip;
-			if (settings.sexlab) {
+			if (tagScene) {
 				for (const auto& want : settings.skipHeightTags) {
 					if (std::ranges::find(a_snapshot.sceneTags, want) != a_snapshot.sceneTags.end()) {
 						skip = want;
@@ -534,7 +545,7 @@ namespace OAA
 		}
 
 		auto actions = a_snapshot.actions;
-		if ((!a_snapshot.tags.empty() || !a_snapshot.positionTags.empty()) && settings.sexlab) {
+		if ((!a_snapshot.tags.empty() || !a_snapshot.positionTags.empty()) && tagScene) {
 			std::string used;
 			bool byPosition = false;
 			if (!a_snapshot.positionTags.empty()) {

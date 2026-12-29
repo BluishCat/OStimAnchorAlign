@@ -40,6 +40,9 @@ namespace OAA
 		std::vector<std::vector<std::string>> positionTags;
 		// SexLab: every tag of the scene and its stage (lower case), matched against [SexLab] sSkipHeightTags
 		std::vector<std::string> sceneTags;
+		// Flower Girls: animation group (lower case, e.g. "missionary_1"); anchors.json
+		// "flowerGirlsGroups" can replace the tags guessed from it
+		std::string flowerGirlsGroup;
 
 		// OStim furniture: type id, then its super types (lower case); empty = no furniture
 		std::vector<std::string> furnitureTypes;

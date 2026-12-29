@@ -281,7 +281,8 @@ namespace OAA::UI
 				T("Lying / sitting", "寝ている・座っている"), T("Lifted (off the floor)", "浮いている（持ち上げ）") };
 			for (const auto& s : scenes) {
 				PushID(s.threadID);
-				Text("%s", std::format("{} {}: {}", s.threadID >= 1000 ? "SexLab" : "OStim", s.threadID >= 1000 ? s.threadID - 1000 : s.threadID, s.nodeID).c_str());
+				Text("%s", std::format("{} {}: {}", FlowerGirls::IsThread(s.threadID) ? "Flower Girls" : s.threadID >= 1000 ? "SexLab" : "OStim",
+					FlowerGirls::IsThread(s.threadID) ? s.threadID - FlowerGirls::kThreadBase : s.threadID >= 1000 ? s.threadID - 1000 : s.threadID, s.nodeID).c_str());
 				bool off = s.off;
 				std::vector<int8_t> roles;
 				std::vector<int8_t> noArms;
@@ -571,6 +572,11 @@ namespace OAA::UI
 				Check("Align SexLab scenes", "SexLabのシーンも補正する", "sexlab", &g_cfg.sexlab);
 				Help("SexLab only tags whole animations (Vaginal, Oral, Kissing...), without saying who does what in which stage. The rules are guessed from the tags and the position genders; of each guess only the pairing whose body parts the animation really brings together is used.",
 					"SexLabのアニメにはタグ（Vaginal、Oral、Kissingなど）しかなく、ステージごとに誰が何をしているかの情報がありません。タグとポジションの性別から補正ルールを推測し、その中からアニメで実際に近づいている部位の組み合わせだけを使います。");
+			}
+			if (FlowerGirls::Loaded()) {
+				Check("Align Flower Girls scenes", "Flower Girlsのシーンも補正する", "flowergirls", &g_cfg.flowerGirls);
+				Help("Flower Girls says nothing about its scenes except the animation name. The kind of contact is guessed from the name (Blowjob, Doggy, Kissing...) and handled like a SexLab scene: only the pairing whose body parts the animation really brings together is used. Turn off \"Scale actors\" in Flower Girls' MCM, or Flower Girls itself evens out the heights. anchors.json \"flowerGirlsGroups\" can set the tags of an animation by hand.",
+					"Flower Girlsはアニメ名以外の情報を出しません。アニメ名（Blowjob、Doggy、Kissingなど）から接触の種類を推測し、SexLabのシーンと同じように、アニメで実際に近づいている部位の組み合わせだけを使います。Flower GirlsのMCMの「Scale actors」はオフにしてください（オンだとFlower Girls自身が身長をそろえます）。アニメごとのタグは anchors.json の \"flowerGirlsGroups\" で指定できます。");
 			}
 
 			SeparatorText(T("Common adjustments", "よく使う調整"));

@@ -149,6 +149,7 @@ namespace OAA
 		s.creatureHeight = std::clamp(ReadInt(L"Creatures", L"iHeightMode", 0), 0, 1);
 		s.sexlab = ReadInt(L"SexLab", L"bEnabled", 1) != 0;
 		s.sexlabHands = ReadInt(L"SexLab", L"bHandRules", 1) != 0;
+		s.flowerGirls = ReadInt(L"FlowerGirls", L"bEnabled", 1) != 0;
 		s.contactDistance = std::clamp(ReadFloat(L"SexLab", L"fContactDistance", s.contactDistance), 1.0f, 200.0f);
 		{
 			// missing key = default list; an empty value = no tags
@@ -291,6 +292,7 @@ namespace OAA
 		WriteInt(L"Creatures", L"iHeightMode", creatureHeight);
 		WriteInt(L"SexLab", L"bEnabled", sexlab ? 1 : 0);
 		WriteInt(L"SexLab", L"bHandRules", sexlabHands ? 1 : 0);
+		WriteInt(L"FlowerGirls", L"bEnabled", flowerGirls ? 1 : 0);
 		WriteFloat(L"SexLab", L"fContactDistance", contactDistance);
 		WriteInt(L"PPA", L"bFollowTargets", ppaFollow ? 1 : 0);
 		WriteInt(L"PPA", L"bPenisBase", ppaPenisBase ? 1 : 0);

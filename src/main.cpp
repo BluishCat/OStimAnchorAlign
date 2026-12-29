@@ -36,6 +36,7 @@ namespace
 			logger::info("update thread check: {} on the main thread, {} elsewhere (last 30s, mode {})", g_onMain.exchange(0), g_offMain.exchange(0),
 				g_useTask ? "Main::Update" : "HUD advance");
 		}
+		OAA::FlowerGirls::Update();
 		OAA::Aligner::Get().Update(FrameDelta());
 	}
 
@@ -304,6 +305,7 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			OAA::SexLab::Reset();
+			OAA::FlowerGirls::Reset();
 			if (g_connected) {
 				// Withdraw owned offsets before updating the loaded scene.
 				if (REL::Module::IsVR()) {

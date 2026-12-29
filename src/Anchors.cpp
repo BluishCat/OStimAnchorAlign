@@ -317,6 +317,22 @@ namespace OAA
 				}
 			}
 
+			if (auto it = j.find("flowerGirlsGroups"); it != j.end() && it->is_object()) {
+				for (auto& [group, list] : it->items()) {
+					std::vector<std::string> tags;
+					if (list.is_string()) {
+						tags.push_back(Lower(list.get<std::string>()));
+					} else if (list.is_array()) {
+						for (auto& t : list) {
+							if (t.is_string() && !t.get<std::string>().empty()) {
+								tags.push_back(Lower(t.get<std::string>()));
+							}
+						}
+					}
+					a.flowerGirlsGroups[Lower(group)] = std::move(tags);  // [] = nothing to align
+				}
+			}
+
 			if (auto it = j.find("sexlabPositionTags"); it != j.end() && it->is_array()) {
 				a.sexlabPositionTags.clear();  // the list replaces the built-in one
 				for (auto& r : *it) {

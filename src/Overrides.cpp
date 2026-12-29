@@ -1,4 +1,5 @@
 #include "Overrides.h"
+#include "FlowerGirlsBridge.h"
 
 namespace OAA::Overrides
 {
@@ -100,9 +101,9 @@ namespace OAA::Overrides
 	std::string KeyFor(int32_t a_threadID, const std::string& a_nodeID)
 	{
 		if (a_threadID >= 1000) {
-			// SexLab: "<animation> / <stage>"; the override is for the whole animation
+			// SexLab / Flower Girls: "<animation> / <stage>"; the override is for the whole animation
 			const auto cut = a_nodeID.rfind(" / ");
-			return "sexlab:" + (cut == std::string::npos ? a_nodeID : a_nodeID.substr(0, cut));
+			return (FlowerGirls::IsThread(a_threadID) ? "flowergirls:" : "sexlab:") + (cut == std::string::npos ? a_nodeID : a_nodeID.substr(0, cut));
 		}
 		return "ostim:" + a_nodeID;
 	}

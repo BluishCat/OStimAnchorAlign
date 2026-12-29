@@ -88,6 +88,7 @@ namespace OAA
 		int creatureHeight = 0;      // creature height: 0 = animation reference (1.0), 1 = measured skeleton scale
 		bool sexlab = true;          // align SexLab scenes (rules guessed from the animation tags)
 		bool sexlabHands = true;     // ... including arm IK for hand tags (handjob, fingering)
+		bool flowerGirls = true;     // align Flower Girls scenes (rules guessed from the animation group, like SexLab)
 		float contactDistance = 20.0f;  // candidate rules only apply when their parts are this close at reference height
 		std::vector<std::string> skipHeightTags{ "petite" };  // SexLab scenes with one of these tags were animated for the actors' height difference: no height alignment
 		bool ppaFollow = true;       // with PPA's API: guessed penis rules (SexLab) use only the hole PPA targets / confirmed
