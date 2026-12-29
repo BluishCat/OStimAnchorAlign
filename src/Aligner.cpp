@@ -4511,6 +4511,48 @@ namespace OAA
 							ppa ? std::format(" depth={:.1f}", depth) : ""s);
 					}
 				}
+				// oral: where the shaft meets the partner's face, in the head's local space relative to
+				// the mouth (magic node): "chin" / "throat" reports need the side the shaft passes on
+				for (size_t i = 0; i < n; ++i) {
+					const auto& P = a_state.actors[i];
+					std::vector<RE::NiPoint3> shaft;
+					for (const auto& nm : kGen) {
+						if (const auto b = P.root ? P.root->GetObjectByName(nm) : nullptr) {
+							shaft.push_back(b->world.translate);
+						}
+					}
+					if (shaft.size() < 2) {
+						continue;
+					}
+					for (size_t j = 0; j < n; ++j) {
+						const auto& H = a_state.actors[j];
+						const auto head = (j != i && H.root) ? H.root->GetObjectByName("NPC Head [Head]") : nullptr;
+						const auto mag = (j != i && H.root) ? H.root->GetObjectByName("NPC Head MagicNode [Hmag]") : nullptr;
+						if (!head || !mag) {
+							continue;
+						}
+						const auto m = mag->world.translate;
+						float best = 1e9f;
+						RE::NiPoint3 closest = shaft[0];
+						for (size_t k = 0; k + 1 < shaft.size(); ++k) {
+							const auto ab = shaft[k + 1] - shaft[k];
+							const float len2 = ab.SqrLength();
+							const float t = len2 > 1e-6f ? std::clamp((m - shaft[k]).Dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+							const auto q = shaft[k] + ab * t;
+							if ((q - m).Length() < best) {
+								best = (q - m).Length();
+								closest = q;
+							}
+						}
+						if (best > 25.0f) {
+							continue;
+						}
+						const float hs = head->world.scale > 0.0001f ? head->world.scale : 1.0f;
+						auto local = [&](const RE::NiPoint3& p) { return (head->world.rotate.Transpose() * (p - head->world.translate)) / hs; };
+						s += std::format(" [{}->{} mouth] shaft-to-mouth={:.1f} head-local: mouth={} nearest={} tip={} base={}", i, j, best,
+							Fmt(local(m)), Fmt(local(closest)), Fmt(local(shaft.back())), Fmt(local(shaft.front())));
+					}
+				}
 				// her canal bones in her pelvis' local space: physics (CBPC/softbody) pushing them away
 				// from the rest pose shows as a jump that stays
 
