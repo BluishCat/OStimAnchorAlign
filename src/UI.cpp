@@ -657,6 +657,9 @@ namespace OAA::UI
 					"この量（身長倍）までの小さな下げは膝だけで行い、それを超えた分だけ足を開きます。相手の足やふくらはぎの上には足を動かしません。");
 				EndDisabled();
 				Slider("Max rise toward a partner who can't move", "動けない相手に向けて上げる量の上限", "standrise", &g_cfg.standRiseMax, 0.0f, 30.0f, "%.0f");
+				Slider("Two lying partners meet halfway (max)", "寝ている2人が上下に寄せ合う量の上限", "lyingmeet", &g_cfg.lyingMeet, 0.0f, 15.0f, "%.0f");
+				Help("Lying actors normally keep their height (they rest on the floor). When a rule joins two lying actors (oral while both lie, 69), each may leave the floor up to this far, up or down, so a big height difference doesn't leave the mouth above or below the part. 0 = off.",
+					"寝ている人は普段は高さを変えません（床に接しているため）。寝ている2人の間にルールがある場合（2人とも寝た姿勢のオーラル、69など）だけ、それぞれこの量まで上下に動いて寄せ合います。身長差が大きいと口と部位が上下にずれたまま残るのを防ぎます。0 = オフ。");
 				Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a fixed creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
 					"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、固定されたクリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
 				EndDisabled();

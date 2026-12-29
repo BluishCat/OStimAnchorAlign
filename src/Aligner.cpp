@@ -3603,6 +3603,30 @@ namespace OAA
 				zPrior[i] = a.lift;
 			}
 		}
+		// [LegIK] fLyingMeet: a lying actor whose every rule is with another lying actor (oral while
+		// both lie, 69) may leave its height by up to this much, so the two meet halfway instead of
+		// leaving the whole height difference between mouth and part (FG cunnilingus, 0.82 vs 1.03:
+		// mouth 7 above the vulva, more than the neck could turn)
+		std::vector<float> meet(n, 0.0f);
+		if (cfg.LegIKOn() && cfg.lyingMeet > 0.0f) {
+			for (size_t i = 0; i < n; ++i) {
+				const auto& a = a_state.actors[i];
+				if (!a.lying || a.seated || a.FixedCreature() || a.vrPinned || a_state.NoLegs(i)) {
+					continue;
+				}
+				bool any = false, other = false;
+				for (const auto& r : rels) {
+					if (r.a != static_cast<int32_t>(i) && r.b != static_cast<int32_t>(i)) {
+						continue;
+					}
+					const auto& p = a_state.actors[static_cast<size_t>(r.a == static_cast<int32_t>(i) ? r.b : r.a)];
+					(p.lying && !p.seated && !p.FixedCreature() ? any : other) = true;
+				}
+				if (any && !other) {
+					meet[i] = cfg.lyingMeet * a.height;
+				}
+			}
+		}
 		auto solve = [&]() {
 			std::ranges::fill(solved, RE::NiPoint3{});
 			for (size_t i = 0; i < n; ++i) {
@@ -3657,7 +3681,7 @@ namespace OAA
 			for (size_t i = 0; i < n; ++i) {
 				// (an actor standing / crouching on the bed moves around its lift: zPrior)
 				const auto& ai = a_state.actors[i];
-				if (ai.lying || (ai.rig && ai.grounded && !legOn(i)) || ai.FixedCreature() || ai.vrPinned) {
+				if ((ai.lying && meet[i] <= 0.0f) || (ai.rig && ai.grounded && !legOn(i)) || ai.FixedCreature() || ai.vrPinned) {
 					zFix[i] = rest(i);
 				}
 			}
@@ -3709,7 +3733,13 @@ namespace OAA
 						}
 						const float z = solved[i].z;
 						float fix = std::numeric_limits<float>::quiet_NaN();
-						if (isKneeler(i)) {
+						if (meet[i] > 0.0f) {
+							if (z < rest(i) - meet[i] - 0.01f) {
+								fix = rest(i) - meet[i];
+							} else if (z > rest(i) + meet[i] + 0.01f) {
+								fix = rest(i) + meet[i];
+							}
+						} else if (isKneeler(i)) {
 							if (z < a.lift - 0.01f) {
 								fix = a.lift;
 							} else if (z > a.lift + a.kneelRiseMax) {
@@ -3843,7 +3873,7 @@ namespace OAA
 			if (takes(i)) {
 				solved[i].z = std::max(solved[i].z, a.lift);
 			} else if (a.lying) {
-				solved[i].z = a.lift;
+				solved[i].z = meet[i] > 0.0f ? std::clamp(solved[i].z, a.lift - meet[i], a.lift + meet[i]) : a.lift;
 			} else if (a.kneeling) {
 				solved[i].z = std::max(solved[i].z, a.lift);
 			} else if (rels.empty() || (a.grounded && (!cfg.LegIKOn() || a_state.NoLegs(i)))) {
