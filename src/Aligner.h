@@ -277,6 +277,10 @@ namespace OAA
 			// (hip relative to the knee: up, along kneelDir, across) and torso it is measured from
 			float kneelSinkMax = 0.0f;
 			float kneelV0 = 0.0f, kneelHz = 0.0f, kneelPerp = 0.0f, kneelThigh = 0.0f, kneelTorso = 0.0f;
+			// the animated torso (Spine0 -> head) seen along the forward direction (-kneelDir) and up:
+			// a torso already leaning toward the partner drops more for the same forward lean
+			float kneelTorsoFwd = 0.0f, kneelTorsoUp = 0.0f;
+			bool kneesDown = false;       // knees on the floor but not kneeling upright (on all fours)
 			RE::NiPoint3 kneelDir{};      // horizontal, knee -> foot (solve space): where the hips go back to
 			float kneelSinkLogged = 0.0f;
 			RE::NiPoint3 leanBackWorld{}; // hips moved back this far this frame (world): the lean takes the head forward by it
@@ -286,6 +290,21 @@ namespace OAA
 				const float v = kneelV0 - a_drop;
 				const float hn2 = kneelThigh * kneelThigh - v * v - kneelPerp * kneelPerp;
 				return hn2 > 0.0f ? std::max(0.0f, std::sqrt(hn2) - std::fabs(kneelHz)) : 0.0f;
+			}
+			// how far the head goes down when the upper body leans forward (at Spine0) far enough to take
+			// the head a_back forward: the torso swings on its own radius from its animated lean, up to
+			// a_maxLean further
+			float KneelLeanDrop(float a_back, float a_maxLean) const
+			{
+				const float rho = std::sqrt(kneelTorsoFwd * kneelTorsoFwd + kneelTorsoUp * kneelTorsoUp);
+				if (rho < 1.0f) {
+					const float L = std::max(kneelTorso, 1.0f);
+					const float b = std::min(a_back, 0.95f * L);
+					return L - std::sqrt(L * L - b * b);
+				}
+				const float t0 = std::atan2(kneelTorsoFwd, kneelTorsoUp);
+				const float t1 = std::min({ std::asin(std::clamp((kneelTorsoFwd + a_back) / rho, -1.0f, 1.0f)), t0 + a_maxLean, 1.5f });
+				return std::max(0.0f, kneelTorsoUp - rho * std::cos(std::max(t1, t0)));
 			}
 			// surface probe (collision under the bones): world z of the surface under each of
 			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window

@@ -56,7 +56,7 @@ action metadata:
   wider to get down to a shorter partner. The feet take `fSpreadShare` (40%) of the lowering beyond
   `fSpreadMinDrop` (2; small lowerings stay knees only), up to a stance of `fSpreadMaxAngle` (20°) per
   leg. Both feet move alike, so the hips stay centred. A foot never moves onto a partner's foot or calf,
-  and there is no spread when one foot is lifted.
+  and there is no spread when one foot is lifted or on all fours (since 0.13.22).
 - Standing stages that only declare hands on the partner (OStim Standing Holding / Holding From Behind /
   Spank: no body contact) keep the chests together as in an embrace, so a taller actor bends down to a
   shorter partner instead of standing upright (since 0.13.16, `[General] bHoldFallback`).
@@ -213,6 +213,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.22**: Kneeling kiss: the faces now meet. When the taller kneeler sits back, the upper body leans forward exactly far enough to bring the head forward by as much as the hips went back; before, a torso already leaning toward the partner came only about half the way and the faces stayed apart. Actors on all fours no longer spread their feet (the legs switched between spread and closed with every thrust). Both reported by SanuraG.
 - **0.13.21**: Kneeling kiss: a taller kneeler whose only contact is a kiss (or another mouth contact) now comes down to a shorter kneeling partner, sitting back toward the heels with the knees planted and leaning the upper body forward ([LegIK] fKneelSink, 12 x scale, 0 = off; menu: Leg IK > Kneeling kiss: max lowering). Before, the taller one stayed upright (Open Animations 3PP "3P Back And Kissing", reported by SanuraG).
 - **0.13.20**: Experimental support for **Flower Girls SE** 3.x: its scenes are found from the animations it plays, the contact is guessed from the animation name and aligned like a SexLab scene ([FlowerGirls] bEnabled; `flowerGirlsGroups` in anchors.json). Two actors lying (oral while both lie, 69): each may now leave the floor a little to meet the other ([LegIK] fLyingMeet); with a big height gap the mouth stayed above the part. 69 with a height difference: the mouth on the penis wins, so the penis no longer goes down her throat. Oral: the lips go onto the shaft ([NeckIK] fLipDrop), so a shorter actor's chin no longer takes the penis. Holding a leg (OStim missionary): the hands reach thigh to shin and no longer stay inside a shorter partner's legs. Group-scene fallback: the chosen pair no longer flips on frames without rules. New optional key `[General] iMarkKey` (off by default) writes a MARK line with the running stages to the log, for pointing at a moment in a report.
 - **0.13.19**: Scenes with three or more actors: when the scene file declares nothing between one actor and the others (e.g. Open Animations 3PP "3P Standing Rear Sex F2 Hold F1": the third woman is only leaned on), that actor got no correction and a taller one stood upright. Such an actor now keeps her nearest body contact from the animation (head, chest, hips or hands) at the reference-height relation, so she bends down too ([General] bGroupFallback, menu: Align actors a group scene leaves out). Test menu: the console-selected actor can be set as the third actor for 3-actor scene ids. Reported by SanuraG.

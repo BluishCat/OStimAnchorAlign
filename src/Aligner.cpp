@@ -1049,7 +1049,32 @@ namespace OAA
 				if (!LegIK::Finite(m0) || !LegIK::Finite(a.leanBackWorld)) {
 					continue;
 				}
-				ln.angle = LegIK::SwingToward(ln.bone.get(), m0, m0 - a.leanBackWorld, 1.0f, kKneelSinkLean);
+				// target on the mouth's own circle around Spine0, 'back' further forward: aiming at
+				// m0 + back fell short (a torso already leaning toward the partner: about half of it,
+				// faces ~9 apart in OA3PP 3P Back And Kissing)
+				const auto P = ln.bone->world.translate;
+				const auto v = m0 - P;
+				const float back = a.leanBackWorld.Length();
+				const RE::NiPoint3 u = a.leanBackWorld * (-1.0f / back);
+				const float fw = v.x * u.x + v.y * u.y + v.z * u.z;
+				const RE::NiPoint3 up{ 0.0f, 0.0f, 1.0f };
+				const auto upPart = up - u * u.z;  // up, made perpendicular to u
+				const float upLen = upPart.Length();
+				RE::NiPoint3 target = m0 - a.leanBackWorld;
+				if (upLen > 0.5f) {
+					const auto w = upPart / upLen;
+					const float zc = v.x * w.x + v.y * w.y + v.z * w.z;
+					const auto lat = v - u * fw - w * zc;
+					const float rho = std::sqrt(fw * fw + zc * zc);
+					if (rho > 1.0f && zc > 0.0f) {
+						const float t0 = std::atan2(fw, zc);
+						const float t1 = std::min({ std::asin(std::clamp((fw + back) / rho, -1.0f, 1.0f)), t0 + kKneelSinkLean, 1.5f });
+						if (t1 > t0) {
+							target = P + lat + u * (rho * std::sin(t1)) + w * (rho * std::cos(t1));
+						}
+					}
+				}
+				ln.angle = LegIK::SwingToward(ln.bone.get(), m0, target, 1.0f, kKneelSinkLean);
 				ln.wrote = ln.bone->local.rotate;
 				ln.written = true;
 				ln.mouthMove = a.neck.mouth->world.translate - m0;
@@ -2964,11 +2989,18 @@ namespace OAA
 							a.kneelHz = hk.x * dir.x + hk.y * dir.y;
 							a.kneelPerp = RE::NiPoint3{ hk.x - dir.x * a.kneelHz, hk.y - dir.y * a.kneelHz, 0.0f }.Length();
 							a.kneelThigh = hk.Length();
-							a.kneelTorso = (head->world.translate - spine0->world.translate).Length();
+							const auto torso = head->world.translate - spine0->world.translate;
+							a.kneelTorso = torso.Length();
+							a.kneelTorsoFwd = -(torso.x * dir.x + torso.y * dir.y);
+							a.kneelTorsoUp = torso.z;
 							const float capThigh = a.kneelV0 - a.kneelThigh * std::cos(kKneelSinkThigh);
-							// where the hips have gone back as far as the upper body can lean forward
+							// where the hips have gone back as far as the upper body can lean forward (from
+							// its animated lean, up to kKneelSinkLean further)
 							float capLean = 1e9f;
-							const float hn = a.kneelTorso * std::sin(kKneelSinkLean) + std::fabs(a.kneelHz);
+							const float rho = std::sqrt(a.kneelTorsoFwd * a.kneelTorsoFwd + a.kneelTorsoUp * a.kneelTorsoUp);
+							const float t0 = std::atan2(a.kneelTorsoFwd, a.kneelTorsoUp);
+							const float reach = std::max(0.0f, rho * std::sin(std::min(t0 + kKneelSinkLean, 1.5708f)) - a.kneelTorsoFwd);
+							const float hn = reach + std::fabs(a.kneelHz);
 							if (const float v2 = a.kneelThigh * a.kneelThigh - a.kneelPerp * a.kneelPerp - hn * hn; v2 > 0.0f) {
 								capLean = a.kneelV0 - std::sqrt(v2);
 							}
@@ -2981,6 +3013,9 @@ namespace OAA
 			if (settled) {
 				a.kneelingLatch = a.kneeling;
 			}
+			// on all fours (knees down, torso not upright): no wider stance; a thrust that lifts the
+			// knees a little must not switch it on and off (hysteresis)
+			a.kneesDown = a.grounded && !a.lying && !a.kneeling && kneeZ < (cfg.kneelHeight + (a.kneesDown ? 4.0f : 0.0f)) * a.height;
 			// manual override (menu "Running scenes"): the pose class is set by hand for this actor
 			// instead of read from the bone heights, so it can't tip with the actor's height
 			if (a.poseForced) {
@@ -4072,12 +4107,17 @@ namespace OAA
 			if (sinkCap[i] <= 0.0f || want <= 0.05f || held(i)) {
 				continue;
 			}
-			const float L = std::max(a.kneelTorso, 1.0f);
-			float d = want;
-			for (int it = 0; it < 6; ++it) {
-				const float b = std::min(a.KneelBack(d), 0.95f * L);
-				d = std::max(0.0f, want - (L - std::sqrt(L * L - b * b)));
+			// hips drop d + the lean's head drop for KneelBack(d) = want; both grow with d: bisection
+			float lo = 0.0f, hi = want;
+			for (int it = 0; it < 24; ++it) {
+				const float mid = 0.5f * (lo + hi);
+				if (mid + a.KneelLeanDrop(a.KneelBack(mid), kKneelSinkLean) < want) {
+					lo = mid;
+				} else {
+					hi = mid;
+				}
 			}
+			const float d = 0.5f * (lo + hi);
 			const float back = a.KneelBack(d);
 			solved[i].z = a.lift - d;
 			solved[i].x += a.kneelDir.x * back;
@@ -4420,7 +4460,7 @@ namespace OAA
 				std::string failInfo;
 				// wider stance: only while lowered (not when the knees straighten to go up)
 				LegIK::Spread spread;
-				if (!kneelIK && !kneeRiseIK && !a.creature && cfg.spreadShare > 0.0f) {
+				if (!kneelIK && !kneeRiseIK && !a.creature && !a.kneesDown && cfg.spreadShare > 0.0f) {
 					spread.share = cfg.spreadShare;
 					spread.maxAngle = cfg.spreadMaxAngle * 0.0174533f;
 					spread.minDrop = cfg.spreadMinDrop * a.height;
