@@ -1,4 +1,5 @@
 #include "Aligner.h"
+#include "DevCommands.h"
 #include "Environment.h"
 #include "FlowerGirlsBridge.h"
 #include "OStimBridge.h"
@@ -37,6 +38,7 @@ namespace
 				g_useTask ? "Main::Update" : "HUD advance");
 		}
 		OAA::FlowerGirls::Update();
+		OAA::DevCommands::Update();
 		OAA::Aligner::Get().Update(FrameDelta());
 	}
 

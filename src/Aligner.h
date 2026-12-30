@@ -171,6 +171,18 @@ namespace OAA
 			float angle = 0.0f;  // log
 		};
 
+		// [LegIK] fKneelSink: a kneeler sat back toward the heels leans forward at the lower spine so the
+		// head goes back over the partner
+		struct LeanState
+		{
+			RE::NiPointer<RE::NiAVObject> bone;  // Spine (Spn0)
+			bool resolved = false;
+			bool written = false;
+			RE::NiMatrix3 orig{}, wrote{};
+			RE::NiPoint3 mouthMove{};  // how far the lean moved the mouth this frame (world)
+			float angle = 0.0f;        // log
+		};
+
 		// neck IK: Neck and Head turn so the mouth reaches what the body offset couldn't line up
 		struct NeckState
 		{
@@ -261,6 +273,20 @@ namespace OAA
 			bool poseForced = false;     // pose class set by hand (manual override)
 			float latchWrongFor = 0.0f;  // seconds the pose has clearly contradicted the latched class
 			float kneelRiseMax = 0.0f;   // how far the hips can rise before the thighs are upright
+			// [LegIK] fKneelSink: how far the hips can sit back toward the heels, and the animated thigh
+			// (hip relative to the knee: up, along kneelDir, across) and torso it is measured from
+			float kneelSinkMax = 0.0f;
+			float kneelV0 = 0.0f, kneelHz = 0.0f, kneelPerp = 0.0f, kneelThigh = 0.0f, kneelTorso = 0.0f;
+			RE::NiPoint3 kneelDir{};      // horizontal, knee -> foot (solve space): where the hips go back to
+			float kneelSinkLogged = 0.0f;
+			RE::NiPoint3 leanBackWorld{}; // hips moved back this far this frame (world): the lean takes the head forward by it
+			// horizontal hip shift that keeps the planted knee at thigh length when the hips go down by a_drop
+			float KneelBack(float a_drop) const
+			{
+				const float v = kneelV0 - a_drop;
+				const float hn2 = kneelThigh * kneelThigh - v * v - kneelPerp * kneelPerp;
+				return hn2 > 0.0f ? std::max(0.0f, std::sqrt(hn2) - std::fabs(kneelHz)) : 0.0f;
+			}
 			// surface probe (collision under the bones): world z of the surface under each of
 			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window
 			std::array<float, 6> surface{};
@@ -323,6 +349,7 @@ namespace OAA
 			std::array<ArmState, 2> arms;
 			SpineState spine;
 			NeckState neck;
+			LeanState lean;
 			std::unordered_map<std::string, std::vector<RE::NiPointer<RE::NiAVObject>>> targetCache;
 		};
 
@@ -445,6 +472,7 @@ namespace OAA
 		static void RemoveDirectOffset(ActorState& a_actor);
 		void UpdateNecks(ThreadState& a_state, float a_delta);
 		static void ReleaseNeck(NeckState& a_neck);
+		static void ReleaseLean(LeanState& a_lean);
 		bool _neckLogged = false;
 		const std::vector<RE::NiPointer<RE::NiAVObject>>& HandTargets(ActorState& a_actor, const std::string& a_name);
 		bool _armLogged = false;

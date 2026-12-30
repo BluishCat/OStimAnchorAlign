@@ -42,6 +42,14 @@ namespace OAA::TestScene
 	void SetThird();
 	void ClearThird();
 	std::string ThirdName();  // empty = none
+	// development command file: an actor picked by the commands wins over the console selection
+	// (partner for Start, the actor SetThird takes); main thread only
+	void SetPick(RE::Actor* a_actor);
+	RE::Actor* Pick();
+	// development command file: a copy of NPC a_base next to the player, scaled, made the pick; main thread only
+	RE::Actor* SpawnNpc(RE::FormID a_base, float a_scale);
+	// development command file: OThread.Stop(0)
+	void StopPlayerScene();
 	// delete every creature spawned by Spawn()
 	void Cleanup();
 

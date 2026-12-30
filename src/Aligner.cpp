@@ -20,7 +20,11 @@ namespace OAA
 		// tiptoe: ankle -> ball of the foot never steeper than this (a flat standing foot is about
 		// -40 on XPMSE skeletons; -75 = high on the toes)
 		constexpr float kTipMinPitch = -80.0f * 0.0174533f;
-		constexpr float kTipLegReach = 0.998f;  // knees straighten up to this share of the full leg length
+		constexpr float kTipLegReach = 0.998f;
+		// [LegIK] fKneelSink: thighs at most this far back from upright, upper body leaning at most this far
+		constexpr float kKneelSinkThigh = 55.0f * 0.0174533f;
+		constexpr float kKneelSinkLean = 35.0f * 0.0174533f;
+		const RE::BSFixedString kSpine0Node{ "NPC Spine [Spn0]" };  // knees straighten up to this share of the full leg length
 		constexpr float kTipFootLift = 1.5f;    // the foot that can't pitch as far may leave the floor this much (x scale)
 
 		// probed bones: the rig's support bones (feet 0-1, calves 2-3), then pelvis (4) and chest (5)
@@ -960,6 +964,30 @@ namespace OAA
 		a_neck.angle = 0.0f;
 	}
 
+	void Aligner::ReleaseLean(LeanState& a_lean)
+	{
+		if (a_lean.written && a_lean.bone) {
+			const auto& m = a_lean.bone->local.rotate;
+			bool same = true;
+			for (int r = 0; r < 3 && same; ++r) {
+				for (int c = 0; c < 3; ++c) {
+					if (std::fabs(m.entry[r][c] - a_lean.wrote.entry[r][c]) > 1e-5f) {
+						same = false;
+						break;
+					}
+				}
+			}
+			// only undo if the animation hasn't re-posed the spine since (paused animation)
+			if (same) {
+				a_lean.bone->local.rotate = a_lean.orig;
+				RE::NiUpdateData ud{};
+				a_lean.bone->Update(ud);
+			}
+		}
+		a_lean.written = false;
+		a_lean.angle = 0.0f;
+	}
+
 	void Aligner::UpdateNecks(ThreadState& a_state, float a_delta)
 	{
 
@@ -991,6 +1019,40 @@ namespace OAA
 				if (nk.bones[b]) {
 					nk.orig[b] = nk.bones[b]->local.rotate;
 				}
+			}
+			auto& ln = a.lean;
+			if (!ln.resolved) {
+				ln.resolved = true;
+				if (!a.rig) {
+					if (auto s = a.root->GetObjectByName(kSpine0Node); s && s->parent && nk.bones[0] && LegIK::IsAncestorOf(s, nk.bones[0].get())) {
+						ln.bone.reset(s);
+					}
+				}
+			}
+			ReleaseLean(ln);
+			ln.mouthMove = {};
+			if (ln.bone) {
+				ln.orig = ln.bone->local.rotate;
+			}
+		}
+
+		// [LegIK] fKneelSink: a kneeler whose hips sat back toward the heels leans forward at the lower
+		// spine by as much, so the head goes back over the partner. Done before the mouth goals below:
+		// they start from the leaned head, and the lean is taken out of their reference gap.
+		if (cfg.enabled && !IsPaused() && !a_state.off) {
+			for (auto& a : a_state.actors) {
+				auto& ln = a.lean;
+				if (!ln.bone || !a.neck.mouth || a.leanBackWorld.SqrLength() < 0.09f) {
+					continue;
+				}
+				const auto m0 = a.neck.mouth->world.translate;
+				if (!LegIK::Finite(m0) || !LegIK::Finite(a.leanBackWorld)) {
+					continue;
+				}
+				ln.angle = LegIK::SwingToward(ln.bone.get(), m0, m0 - a.leanBackWorld, 1.0f, kKneelSinkLean);
+				ln.wrote = ln.bone->local.rotate;
+				ln.written = true;
+				ln.mouthMove = a.neck.mouth->world.translate - m0;
 			}
 		}
 
@@ -1084,7 +1146,8 @@ namespace OAA
 				if (!pa || !pb) {
 					continue;
 				}
-				const auto gap = ref(A, pa->world.translate) - ref(B, pb->world.translate);
+				const auto gap = ref(A, pa->world.translate - (pa == A.neck.mouth.get() ? A.lean.mouthMove : RE::NiPoint3{})) -
+				                 ref(B, pb->world.translate - (pb == B.neck.mouth.get() ? B.lean.mouthMove : RE::NiPoint3{}));
 				const float d = gap.Length();
 				// where A's mouth should be: the reference gap, scaled with the target's size
 				auto r = pb->world.translate + gap * B.RefRatio() - pa->world.translate;
@@ -1320,6 +1383,8 @@ namespace OAA
 		a_actor.spine = SpineState{};
 		ReleaseNeck(a_actor.neck);
 		a_actor.neck = NeckState{};
+		ReleaseLean(a_actor.lean);
+		a_actor.lean = LeanState{};
 		if (a_actor.staged) {
 			// NSFW Scene Tilt holds our offset as a share of its stage: release it (never write the node)
 			NST::Scope scope;
@@ -2875,6 +2940,42 @@ namespace OAA
 					const float thighLen = (calfL->world.translate - thighL->world.translate).Length();
 					a.kneelRiseMax = std::clamp(0.8f * thighLen - (hipAbs - kneeAbs), 0.0f, cfg.maxKneelRise * a.height);
 				}
+				// [LegIK] fKneelSink: the animated thigh (hip relative to the planted knee) and torso, to
+				// sit the hips back toward the heels (where the feet are) and lean forward by as much
+				a.kneelSinkMax = 0.0f;
+				a.kneelThigh = 0.0f;
+				if (cfg.kneelSink > 0.0f && !a.rig && !a.creature) {
+					const auto calf = root->GetObjectByName(a.Bones().legs[0].calf);
+					const auto foot = root->GetObjectByName(a.Bones().legs[0].foot);
+					const auto spine0 = root->GetObjectByName(kSpine0Node);
+					const auto head = root->GetObjectByName(a.Bones().head);
+					if (calf && foot && spine0 && head) {
+						// planted knees/feet sit at the animated spot (+ the lift); the hips moved with our offset
+						const RE::NiPoint3 kept = plantedKnees ? RE::NiPoint3{ 0.0f, 0.0f, a.ikLift } : a.prevWorld;
+						const auto K = SP(calf) - kept;
+						const auto hk = SP(thighL) - a.prevWorld - K;
+						auto dir = SP(foot) - kept - K;
+						dir.z = 0.0f;
+						const float dl = dir.Length();
+						if (dl > 2.0f * a.height && LegIK::Finite(hk)) {
+							dir = dir / dl;
+							a.kneelDir = dir;
+							a.kneelV0 = hk.z;
+							a.kneelHz = hk.x * dir.x + hk.y * dir.y;
+							a.kneelPerp = RE::NiPoint3{ hk.x - dir.x * a.kneelHz, hk.y - dir.y * a.kneelHz, 0.0f }.Length();
+							a.kneelThigh = hk.Length();
+							a.kneelTorso = (head->world.translate - spine0->world.translate).Length();
+							const float capThigh = a.kneelV0 - a.kneelThigh * std::cos(kKneelSinkThigh);
+							// where the hips have gone back as far as the upper body can lean forward
+							float capLean = 1e9f;
+							const float hn = a.kneelTorso * std::sin(kKneelSinkLean) + std::fabs(a.kneelHz);
+							if (const float v2 = a.kneelThigh * a.kneelThigh - a.kneelPerp * a.kneelPerp - hn * hn; v2 > 0.0f) {
+								capLean = a.kneelV0 - std::sqrt(v2);
+							}
+							a.kneelSinkMax = std::clamp(std::min({ cfg.kneelSink * a.height, capThigh, capLean }), 0.0f, 100.0f);
+						}
+					}
+				}
 			}
 			a.kneeling = a.grounded && !a.lying && ((settled && a.kneelingLatch) || kneelNow);
 			if (settled) {
@@ -3678,6 +3779,30 @@ namespace OAA
 				}
 			}
 		}
+		// [LegIK] fKneelSink: kneelers only go up, so a taller kneeler kissing a shorter kneeler stayed
+		// upright (OA3PP 3P Back And Kissing, 1.216 vs 0.95: heads ~20 apart). One whose only rules are
+		// its mouth on the partner may go down too, up to kneelSinkMax: hips back toward the heels
+		// (knees planted), upper body leaning forward (UpdateNecks)
+		std::vector<float> sinkCap(n, 0.0f);
+		if (cfg.LegIKOn() && cfg.kneelLift && cfg.kneelSink > 0.0f) {
+			for (size_t i = 0; i < n; ++i) {
+				const auto& a = a_state.actors[i];
+				if (!a.kneeling || a.lying || a.rig || a.creature || a.vrPinned || a.vrPlayer || a_state.NoLegs(i) || held(i) || takes(i) || a.kneelSinkMax <= 0.3f) {
+					continue;
+				}
+				const auto ii = static_cast<int32_t>(i);
+				bool any = false, other = false;
+				for (const auto& r : rels) {
+					if (r.a != ii && r.b != ii) {
+						continue;
+					}
+					(r.tiptoe || (r.oral && r.a == ii) ? any : other) = true;
+				}
+				if (any && !other) {
+					sinkCap[i] = a.kneelSinkMax;
+				}
+			}
+		}
 		auto solve = [&]() {
 			std::ranges::fill(solved, RE::NiPoint3{});
 			for (size_t i = 0; i < n; ++i) {
@@ -3791,8 +3916,8 @@ namespace OAA
 								fix = rest(i) + meet[i];
 							}
 						} else if (isKneeler(i)) {
-							if (z < a.lift - 0.01f) {
-								fix = a.lift;
+							if (z < a.lift - sinkCap[i] - 0.01f) {
+								fix = a.lift - sinkCap[i];
 							} else if (z > a.lift + a.kneelRiseMax) {
 								fix = a.lift + a.kneelRiseMax;
 							}
@@ -3926,7 +4051,7 @@ namespace OAA
 			} else if (a.lying) {
 				solved[i].z = meet[i] > 0.0f ? std::clamp(solved[i].z, a.lift - meet[i], a.lift + meet[i]) : a.lift;
 			} else if (a.kneeling) {
-				solved[i].z = std::max(solved[i].z, a.lift);
+				solved[i].z = std::max(solved[i].z, a.lift - sinkCap[i]);
 			} else if (rels.empty() || (a.grounded && (!cfg.LegIKOn() || a_state.NoLegs(i)))) {
 				// standing on the furniture, or along with a lifted partner (bLiftPartners); with rules
 				// and leg IK a standing actor already moves around its lift (zPrior)
@@ -3937,6 +4062,26 @@ namespace OAA
 			if (held(i)) {
 				solved[i] = {};
 			}
+		}
+		// fKneelSink: the drop asked for becomes the hips sat back toward the heels (the planted knees
+		// keep the thigh length) plus a forward lean that brings the head back over the partner and
+		// lowers it too: drop + lean drop = what the solve asked for
+		for (size_t i = 0; i < n; ++i) {
+			auto& a = a_state.actors[i];
+			const float want = a.lift - solved[i].z;
+			if (sinkCap[i] <= 0.0f || want <= 0.05f || held(i)) {
+				continue;
+			}
+			const float L = std::max(a.kneelTorso, 1.0f);
+			float d = want;
+			for (int it = 0; it < 6; ++it) {
+				const float b = std::min(a.KneelBack(d), 0.95f * L);
+				d = std::max(0.0f, want - (L - std::sqrt(L * L - b * b)));
+			}
+			const float back = a.KneelBack(d);
+			solved[i].z = a.lift - d;
+			solved[i].x += a.kneelDir.x * back;
+			solved[i].y += a.kneelDir.y * back;
 		}
 
 		// --- 4. choose the target (realtime or stage average) ---
@@ -4172,8 +4317,23 @@ namespace OAA
 			if (a.standLift < 0.05f) {
 				a.standLift = 0.0f;
 			}
-			const float liftPart = a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : standing ? a.standLift : 0.0f;
-			const bool kneelIK = cfg.kneelLift && a.kneeling && a.currentWorld.z - liftPart > 0.3f;
+			// [LegIK] fKneelSink: a kneeler below its lift sits back toward the heels, knees planted
+			const bool kneelSinking = on && cfg.kneelLift && cfg.kneelSink > 0.0f && a.kneeling && !a.rig && a.kneelThigh > 0.0f && a.currentWorld.z < a.lift - 0.3f;
+			const float liftPart = kneelSinking ? a.lift : a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : standing ? a.standLift : 0.0f;
+			const bool kneelIK = cfg.kneelLift && a.kneeling && (a.currentWorld.z - liftPart > 0.3f || kneelSinking);
+			a.leanBackWorld = {};
+			if (kneelSinking) {
+				const float drop = a.lift - a.currentWorld.z;
+				const float back = a.KneelBack(drop);
+				a.leanBackWorld = stage.VecToWorld(a.kneelDir * back);
+				if (std::fabs(drop - a.kneelSinkLogged) > 2.0f) {
+					a.kneelSinkLogged = drop;
+					logger::info("thread {} actor {:08X}: kneels {:.1f} lower for a mouth contact: hips {:.1f} back toward the heels (thighs {:.0f} deg from upright, limit {:.1f}), upper body leans forward",
+						a_state.threadID, a.formID, drop, back, std::acos(std::clamp((a.kneelV0 - drop) / a.kneelThigh, -1.0f, 1.0f)) * 57.3f, a.kneelSinkMax);
+				}
+			} else if (a.kneelSinkLogged != 0.0f && std::fabs(a.currentWorld.z - a.lift) < 0.3f) {
+				a.kneelSinkLogged = 0.0f;
+			}
 			const float zRel = a.currentWorld.z - (standing ? liftPart : 0.0f);
 			const float raiseGoal = standing ? std::min(a.footRaiseTarget, a.lowered) : 0.0f;
 			a.footRaise += (raiseGoal - a.footRaise) * alpha;
@@ -4419,6 +4579,9 @@ namespace OAA
 				}
 				if (a.tiptoe > 0.05f) {
 					s += std::format(" tiptoe {:.1f}", a.tiptoe);
+				}
+				if (a.leanBackWorld.SqrLength() > 0.09f) {
+					s += std::format(" kneels back {:.1f} lean {:.0f} deg", a.leanBackWorld.Length(), a.lean.angle * 57.3f);
 				}
 				if (a.footRaise > 0.05f) {
 					s += std::format(" feet raised onto the floor {:.1f}", a.footRaise);

@@ -14,6 +14,7 @@ namespace OAA::TestScene
 		std::vector<RE::ActorHandle> g_spawned;
 		RE::ActorHandle g_third;   // third actor for 3-actor scenes (set from the console selection)
 		std::string g_thirdName;
+		RE::ActorHandle g_pick;  // development command file
 
 		void SetStatus(std::string a_text)
 		{
@@ -70,6 +71,10 @@ namespace OAA::TestScene
 
 		RE::Actor* PickPartner(RE::Actor* a_player, std::string& a_how)
 		{
+			if (auto picked = g_pick.get(); picked && picked.get() != a_player && !picked->IsDead()) {
+				a_how = "picked by a test command";
+				return picked.get();
+			}
 			if (auto sel = RE::Console::GetSelectedRef()) {
 				if (auto actor = sel->As<RE::Actor>(); actor && actor != a_player && !actor->IsDead()) {
 					a_how = "console-selected";
@@ -466,6 +471,10 @@ namespace OAA::TestScene
 			const auto player = RE::PlayerCharacter::GetSingleton();
 			auto sel = RE::Console::GetSelectedRef();
 			auto actor = sel ? sel->As<RE::Actor>() : nullptr;
+			if (auto picked = g_pick.get()) {
+				actor = picked.get();
+				g_pick = {};  // the pick was for the 3rd actor: the partner comes from the next pick / console
+			}
 			if (!actor || actor == player || actor->IsDead()) {
 				SetStatus("3rd actor: select a living NPC in the console first");
 				return;
@@ -511,6 +520,47 @@ namespace OAA::TestScene
 			g_spawned.clear();
 			SetStatus(std::format("removed {} spawned actor(s)", n));
 		});
+	}
+
+	void SetPick(RE::Actor* a_actor)
+	{
+		g_pick = a_actor ? a_actor->GetHandle() : RE::ActorHandle{};
+		SetStatus(a_actor ? std::format("picked {}", Describe(a_actor)) : "pick cleared"s);
+	}
+
+	RE::Actor* Pick()
+	{
+		return g_pick.get().get();
+	}
+
+	RE::Actor* SpawnNpc(RE::FormID a_base, float a_scale)
+	{
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		const auto base = RE::TESForm::LookupByID<RE::TESNPC>(a_base);
+		if (!player || !base) {
+			SetStatus(std::format("spawn: no NPC base {:08X}", a_base));
+			return nullptr;
+		}
+		auto ref = player->PlaceObjectAtMe(base, false);
+		auto actor = ref ? ref->As<RE::Actor>() : nullptr;
+		if (!actor) {
+			SetStatus(std::format("spawn: placing {:08X} failed", a_base));
+			return nullptr;
+		}
+		if (a_scale > 0.0f) {
+			actor->SetScale(a_scale);
+		}
+		Pacify(actor);
+		g_spawned.push_back(actor->GetHandle());
+		g_pick = actor->GetHandle();
+		SetStatus(std::format("spawned {} scale {:.2f} (picked)", Describe(actor), a_scale));
+		return actor;
+	}
+
+	void StopPlayerScene()
+	{
+		const bool ok = SexLab::CallPapyrusStatic("OThread", "Stop", RE::MakeFunctionArguments(int32_t(0)));
+		SetStatus(ok ? "OThread.Stop(0) dispatched"s : "OThread.Stop(0) failed"s);
 	}
 
 	std::string Status()

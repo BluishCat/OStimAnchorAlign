@@ -660,6 +660,9 @@ namespace OAA::UI
 				Slider("Two lying partners meet halfway (max)", "寝ている2人が上下に寄せ合う量の上限", "lyingmeet", &g_cfg.lyingMeet, 0.0f, 15.0f, "%.0f");
 				Help("Lying actors normally keep their height (they rest on the floor). When a rule joins two lying actors (oral while both lie, 69), each may leave the floor up to this far, up or down, so a big height difference doesn't leave the mouth above or below the part. 0 = off.",
 					"寝ている人は普段は高さを変えません（床に接しているため）。寝ている2人の間にルールがある場合（2人とも寝た姿勢のオーラル、69など）だけ、それぞれこの量まで上下に動いて寄せ合います。身長差が大きいと口と部位が上下にずれたまま残るのを防ぎます。0 = オフ。");
+				Slider("Kneeling kiss: max lowering", "膝立ちのキス：下げる量の上限", "kneelsink", &g_cfg.kneelSink, 0.0f, 30.0f, "%.0f");
+				Help("A kneeling actor whose only contact is with the mouth (a kiss while both kneel) normally can't go down, so a taller kneeler stays upright. It goes down up to this far by sitting back toward the heels, knees planted, with the upper body leaning forward so the head stays over the partner. Also limited by the thigh and lean angles. 0 = off.",
+					"口の接触（2人とも膝立ちでのキスなど）だけを持つ膝立ちの人は、普段は下がれないため、背の高い側が直立したままになります。膝を床に付けたまま腰をかかとの方へ落とし、上半身を前に傾けて頭を相手の上に保ちながら、最大でこの量まで下げます。太ももと前傾の角度でも制限されます。0でオフ。");
 				Help("A standing or squatting actor whose partner can't move up or down (lying on the floor, a fixed creature) straightens the knees to go up this far, feet kept flat on the floor (e.g. cowgirl squats over a lying partner). Also limited by how far the knees can straighten. 0 = off.",
 					"立っている／しゃがんでいる側の相手が上下に動けないとき（床に横になっている、固定されたクリーチャー）、足を床に付けたまま膝を伸ばして、ここまで上がります（例：横になった相手にまたがってしゃがむ騎乗位）。膝を伸ばせる量でも制限されます。0でオフ。");
 				EndDisabled();
@@ -791,7 +794,7 @@ namespace OAA::UI
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
 					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
-					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1" };
+					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1", "OA3PP_3PBackAndKissing" };
 				if (Combo(L("OStim scene preset (kisses, carrying, oral, holding)", "OStimシーンのプリセット（キス・抱き上げ・オーラル・抱擁）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}

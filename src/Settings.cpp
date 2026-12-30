@@ -101,6 +101,7 @@ namespace OAA
 		s.tiptoeMax = std::clamp(ReadFloat(L"LegIK", L"fTiptoeMax", s.tiptoeMax), 0.0f, 10.0f);
 		s.tiptoeShare = std::clamp(ReadFloat(L"LegIK", L"fTiptoeShare", s.tiptoeShare), 0.05f, 0.95f);
 		s.standRiseMax = std::clamp(ReadFloat(L"LegIK", L"fStandRiseMax", s.standRiseMax), 0.0f, 30.0f);
+		s.kneelSink = std::clamp(ReadFloat(L"LegIK", L"fKneelSink", s.kneelSink), 0.0f, 30.0f);
 		s.lyingMeet = std::clamp(ReadFloat(L"LegIK", L"fLyingMeet", s.lyingMeet), 0.0f, 15.0f);
 		s.spreadShare = std::clamp(ReadFloat(L"LegIK", L"fSpreadShare", s.spreadShare), 0.0f, 0.9f);
 		s.spreadMaxAngle = std::clamp(ReadFloat(L"LegIK", L"fSpreadMaxAngle", s.spreadMaxAngle), 0.0f, 35.0f);
@@ -190,6 +191,7 @@ namespace OAA
 		s.liftPartners = ReadInt(L"Furniture", L"bLiftPartners", 1) != 0;
 		s.nst = ReadInt(L"NST", L"bEnabled", 1) != 0;
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
+		s.commandFile = ReadInt(L"Debug", L"bCommandFile", 0) != 0;
 		s.updateHook = std::clamp(ReadInt(L"Debug", L"iUpdateHook", 1), 0, 1);
 		s.writeNode = std::clamp(ReadInt(L"Debug", L"iWriteNode", 0), 0, 2);
 		s.vrMovePlayer = ReadInt(L"VR", L"bMovePlayer", 0) != 0;
@@ -257,6 +259,7 @@ namespace OAA
 		WriteFloat(L"LegIK", L"fTiptoeShare", tiptoeShare);
 		WriteFloat(L"LegIK", L"fStandRiseMax", standRiseMax);
 		WriteFloat(L"LegIK", L"fLyingMeet", lyingMeet);
+		WriteFloat(L"LegIK", L"fKneelSink", kneelSink);
 		WriteFloat(L"LegIK", L"fSpreadShare", spreadShare);
 		WriteFloat(L"LegIK", L"fSpreadMaxAngle", spreadMaxAngle);
 		WriteFloat(L"LegIK", L"fSpreadMinDrop", spreadMinDrop);
