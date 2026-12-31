@@ -438,6 +438,16 @@ namespace OAA
 			uint32_t probeFrame = 0;
 			int remeasured = 0;
 			bool apart = false;  // the stage's contacts are all far apart (idle pose, animation not playing yet): no correction, not measured
+			// stage mode: the settled offsets of stages already seen in this scene (same cast): a stage
+			// entered again starts from them at once instead of waiting for settle + sampling (OStim goes
+			// back and forth between the same stages; on a bed the lift changed late on every switch)
+			struct StageMemo
+			{
+				std::vector<RE::FormID> ids;
+				std::vector<RE::NiPoint3> offsets;
+			};
+			std::unordered_map<std::string, StageMemo> stageMemo;
+			const StageMemo* memo = nullptr;  // this stage's memo while it is being measured again
 			int resampled = 0;   // stage samples restarted because a class / lift changed while sampling  // stage measurements restarted because a latched class was a transition pose
 			// NSFW Scene Tilt: stage of this frame (stage.ready = solve in stage space, NST owns the NPC node)
 			NST::Frame stage;

@@ -649,6 +649,19 @@ namespace OAA
 		state.remeasured = 0;
 		state.resampled = 0;
 		state.apart = false;
+		state.memo = nullptr;
+		if (state.settings.mode == Mode::kStage) {
+			if (auto it = state.stageMemo.find(state.nodeID); it != state.stageMemo.end() && it->second.ids.size() == state.actors.size()) {
+				bool same = true;
+				for (size_t i = 0; i < state.actors.size(); ++i) {
+					same &= state.actors[i].formID == it->second.ids[i];
+				}
+				if (same) {
+					state.memo = &it->second;
+					logger::info("thread {} node '{}': seen before in this scene, starting from its last offsets while it is measured again", state.threadID, state.nodeID);
+				}
+			}
+		}
 		// Keep the owned VRIK placement during stage sampling; target smoothing blends to the new correction.
 		for (auto& a : state.actors) {
 			a.sampleSum = {};
@@ -4204,14 +4217,17 @@ namespace OAA
 
 			RE::NiPoint3 target{};
 			if (on) {
-				if (cfg.mode == Mode::kRealtime || a_state.apart) {
+				const bool fromMemo = cfg.mode == Mode::kStage && !a_state.apart && a_state.memo && !a_state.sampleLogged && i < a_state.memo->offsets.size();
+				if (fromMemo) {
+					target = a_state.memo->offsets[i];  // (already scaled and capped when it was stored)
+				} else if (cfg.mode == Mode::kRealtime || a_state.apart) {
 					target = solved[i];  // (apart: no rules, only a lift out of the furniture)
 				} else if (a_state.samples > 0) {
 					target = a.sampleSum / static_cast<float>(a_state.samples);
 				} else {
 					target = a.currentWorld;  // keep the previous stage's offset until we have samples
 				}
-				if (cfg.mode == Mode::kRealtime || a_state.apart || a_state.samples > 0) {
+				if (!fromMemo && (cfg.mode == Mode::kRealtime || a_state.apart || a_state.samples > 0)) {
 					target.x *= cfg.horizontalScale * cfg.strength;
 					target.y *= cfg.horizontalScale * cfg.strength;
 					target.z *= cfg.verticalScale * cfg.strength;
@@ -4400,7 +4416,7 @@ namespace OAA
 				a.footDrop = 0.0f;
 			}
 			const float dropBend = zRel < 0.0f ? std::min(a.footDrop, -zRel) : 0.0f;
-			const float dropTip = std::min(a.footDrop - dropBend, std::max(0.0f, cfg.tiptoeMax * a.height - std::max(a.currentWorld.z, 0.0f)));
+			const float dropTip = std::min(a.footDrop - dropBend, std::max(0.0f, cfg.tiptoeMax * a.height - std::max(a.currentWorld.z - a.standLift, 0.0f)));
 			if (cfg.verbose && std::fabs(a.footDrop - a.footDropLogged) > 1.0f) {
 				a.footDropLogged = a.footDrop;
 				logger::info("thread {} actor {:08X}: feet reach down {:.1f} to the floor = knees bend less {:.1f} + tiptoe {:.1f} (floor under feet {:.1f}/{:.1f} below the actor's base, base {:.1f} above {})",
@@ -4530,7 +4546,10 @@ namespace OAA
 			// framework above the floor (dropTip), pitches its feet so the balls of the feet go back
 			// onto the floor and the heels come up
 			a.tiptoe = 0.0f;
-			const float tipRise = std::max(a.currentWorld.z, 0.0f) + dropTip;
+			// (standing on the furniture: the lift onto its top is not a rise, the balls of the feet go onto
+			// the top, not the floor below it - feet pitched 8 down into a modded bed's mattress)
+			const float tipFloor = a.base.z + a.standLift;
+			const float tipRise = std::max(a.currentWorld.z - a.standLift, 0.0f) + dropTip;
 			if (on && cfg.LegIKOn() && !a_state.NoLegs(i) && cfg.tiptoeMax > 0.0f && standing && a.grounded && (!a.vrPlayer || cfg.vrMovePlayer) && !a.creature && !standIK && !lapRise &&
 				tipRise > 0.3f) {
 				bool still = a.tipWritten;
@@ -4553,7 +4572,7 @@ namespace OAA
 					// the knees straighten for what the ankles can't carry: the ankles end up
 					// footPart above where the animation put them, then the feet pitch by footPart
 					const float rise = tipRise;
-					const float footCap = std::max(0.0f, LegIK::TiptoeCapacity(a.root, rise, a.base.z, 4.0f * a.height, kTipMinPitch, kTipFootLift * a.height));
+					const float footCap = std::max(0.0f, LegIK::TiptoeCapacity(a.root, rise, tipFloor, 4.0f * a.height, kTipMinPitch, kTipFootLift * a.height));
 					// oral: knees first, so the feet stay flat until the knees are straight (no jump
 					// when the rise crosses what the knees alone can do)
 					const float footPart = std::min(kneesThenToes ? std::max(0.0f, rise - a.legRiseCap) : rise, footCap);
@@ -4566,7 +4585,7 @@ namespace OAA
 						legErr = r.footError;
 					}
 					// ball of the foot on the floor = within 4 units (x scale) of the base
-					const auto t = LegIK::Tiptoe(a.root, footPart, 50.0f * 0.0174533f, a.base.z, 4.0f * a.height, kTipMinPitch);
+					const auto t = LegIK::Tiptoe(a.root, footPart, 50.0f * 0.0174533f, tipFloor, 4.0f * a.height, kTipMinPitch);
 					a.tipWritten = t.angle > 0.0f;
 					for (size_t k = 0; k < 2; ++k) {
 						a.tipFoot[k].reset(t.foot[k]);
@@ -4608,6 +4627,23 @@ namespace OAA
 
 		if (cfg.mode == Mode::kStage && !a_state.sampleLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
 			a_state.sampleLogged = true;
+			// remember the stage's result for the next time it is entered (StageMemo)
+			if (a_state.samples > 0 && !a_state.apart) {
+				ThreadState::StageMemo m;
+				for (const auto& a : a_state.actors) {
+					auto t = a.sampleSum / static_cast<float>(a_state.samples);
+					t.x *= cfg.horizontalScale * cfg.strength;
+					t.y *= cfg.horizontalScale * cfg.strength;
+					t.z *= cfg.verticalScale * cfg.strength;
+					if (const float len = t.Length(); cfg.maxOffset > 0.0f && len > cfg.maxOffset) {
+						t *= cfg.maxOffset / len;
+					}
+					m.ids.push_back(a.formID);
+					m.offsets.push_back(LegIK::Finite(t) ? t : RE::NiPoint3{});
+				}
+				a_state.memo = nullptr;
+				a_state.stageMemo[a_state.nodeID] = std::move(m);
+			}
 			std::string s;
 			for (size_t i = 0; i < n; ++i) {
 				const auto& a = a_state.actors[i];
