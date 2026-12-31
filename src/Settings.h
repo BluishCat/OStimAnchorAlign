@@ -42,6 +42,7 @@ namespace OAA
 		bool kneelLift = true;
 		float tiptoeMax = 8.0f;     // kiss: the shorter standing actor may go up this far on tiptoe (x height, 0 = off)
 		float tiptoeShare = 0.35f;  // ... taking this share of the height gap (the taller one bends the rest)
+		bool tiptoeSex = true;      // ... also for standing sex (penis to vagina/anus), not only kisses
 		float kneelSink = 12.0f;     // a kneeling actor whose only rules are mouth contacts (kiss) may sit back toward the heels this far (x scale), upper body leaning forward; 0 = kneelers only go up
 		float lyingMeet = 4.0f;      // two lying partners (rule between them) may leave the floor this far (x scale) up or down to meet, 0 = lying actors keep their height
 		float standRiseMax = 15.0f;  // a standing/squatting actor whose partner can't move up or down (lying, creature) may

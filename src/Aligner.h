@@ -283,6 +283,11 @@ namespace OAA
 			bool kneesDown = false;       // knees on the floor but not kneeling upright (on all fours)
 			RE::NiPoint3 kneelDir{};      // horizontal, knee -> foot (solve space): where the hips go back to
 			float kneelSinkLogged = 0.0f;
+			// sitting back on furniture: the knees our IK holds read off the animation by the IK's error, and
+			// a lift measured from them grew the sink, which grew the lift (bed: up to fMaxLift, bobbing with
+			// every thrust). While sinking, the own lift stays what it was when the sink began
+			bool kneelSinkOn = false;
+			float kneelLiftHeld = 0.0f;
 			RE::NiPoint3 leanBackWorld{}; // hips moved back this far this frame (world): the lean takes the head forward by it
 			// horizontal hip shift that keeps the planted knee at thigh length when the hips go down by a_drop
 			float KneelBack(float a_drop) const

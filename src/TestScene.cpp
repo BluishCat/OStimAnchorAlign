@@ -346,9 +346,9 @@ namespace OAA::TestScene
 		});
 	}
 
-	void StartOnFurniture()
+	void StartOnFurniture(std::string a_typeFilter)
 	{
-		SKSE::GetTaskInterface()->AddTask([]() {
+		SKSE::GetTaskInterface()->AddTask([a_typeFilter]() {
 			const auto player = RE::PlayerCharacter::GetSingleton();
 			if (!player) {
 				return;
@@ -359,7 +359,7 @@ namespace OAA::TestScene
 			};
 			RE::TESObjectREFR* furniture = nullptr;
 			std::string how;
-			if (const auto pick = RE::CrosshairPickData::GetSingleton()) {
+			if (const auto pick = a_typeFilter.empty() ? RE::CrosshairPickData::GetSingleton() : nullptr) {
 				if (auto ref = pick->GetActiveTarget().get(); ref && isFurniture(ref.get())) {
 					furniture = ref.get();
 					how = "crosshair";
@@ -369,8 +369,9 @@ namespace OAA::TestScene
 				// the nearest furniture OStim knows a type for (bed, chair, table ...)
 				float best = 1e9f;
 				if (const auto tes = RE::TES::GetSingleton()) {
-					tes->ForEachReferenceInRange(player, 800.0f, [&](RE::TESObjectREFR* a_ref) {
-						if (isFurniture(a_ref) && (!Bridge::CanTypeFurniture() || !Bridge::FurnitureTypeOf(a_ref).empty())) {
+					tes->ForEachReferenceInRange(player, a_typeFilter.empty() ? 800.0f : 4000.0f, [&](RE::TESObjectREFR* a_ref) {
+						if (isFurniture(a_ref) && (!Bridge::CanTypeFurniture() || !Bridge::FurnitureTypeOf(a_ref).empty()) &&
+							(a_typeFilter.empty() || Bridge::FurnitureTypeOf(a_ref).find(a_typeFilter) != std::string::npos)) {
 							if (const float d = a_ref->GetPosition().GetDistance(player->GetPosition()); d < best) {
 								best = d;
 								furniture = a_ref;
@@ -398,8 +399,21 @@ namespace OAA::TestScene
 			const auto base = furniture->GetBaseObject();
 			const auto what = std::format("{:08X} '{}' ({}, type '{}')", furniture->GetFormID(), base && base->GetName() ? base->GetName() : "", how,
 				type.empty() ? "?"s : type);
-			const int32_t id = Bridge::StartSceneOn({ partner, player }, furniture);
-			const auto who = std::format("{} ({}) on {}", Describe(partner), partnerHow, what);
+			// a 3rd actor set ("Console-selected actor = 3rd actor") joins: a 3-actor furniture scene,
+			// so 3-actor scene ids can be warped to on the bed
+			auto third = g_third.get();
+			if (third && third.get() == partner) {
+				SetStatus(std::format("the partner and the 3rd actor are the same ({}): select the partner in the console (e.g. prid <formID>), then start again",
+					Describe(partner)));
+				return;
+			}
+			const bool three = third && third.get() != player && !third->IsDead();
+			std::vector<RE::Actor*> order{ partner, player };
+			if (three) {
+				order.push_back(third.get());
+			}
+			const int32_t id = Bridge::StartSceneOn(order, furniture);
+			const auto who = std::format("{}{} ({}) on {}", Describe(partner), three ? std::format(" + 3rd {}", Describe(third.get())) : ""s, partnerHow, what);
 			if (id < 0) {
 				SetStatus(std::format("OStim refused to start a scene with {}", who));
 				return;

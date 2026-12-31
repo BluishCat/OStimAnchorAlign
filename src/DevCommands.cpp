@@ -61,6 +61,11 @@ namespace OAA::DevCommands
 				TestScene::SetThird();
 			} else if (cmd == "start") {
 				TestScene::Start(TestScene::Framework::kOStim, rest);
+			} else if (cmd == "furniture") {
+				// furniture [type filter, e.g. bed]: "Start on furniture" (nearest of that type)
+				TestScene::StartOnFurniture(rest);
+			} else if (cmd == "warp") {
+				TestScene::Warp(rest, false);
 			} else if (cmd == "stop") {
 				TestScene::StopPlayerScene();
 			} else if (cmd == "clean") {

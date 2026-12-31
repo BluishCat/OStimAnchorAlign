@@ -28,7 +28,7 @@ namespace OAA::TestScene
 	// a_animation for OStim: scene id to start at (empty = OStim picks)
 	void Start(Framework a_framework = Framework::kOStim, std::string a_animation = {});
 	// OStim scene with the partner on the furniture under the crosshair (else the nearest one)
-	void StartOnFurniture();
+	void StartOnFurniture(std::string a_typeFilter = {});  // filter: dev command, nearest furniture whose OStim type contains it (e.g. "bed")
 	// player scene (thread 0): change to a_scene through Papyrus OThread.WarpTo, the path other
 	// mods use (OStim runs ChangeNode on a Papyrus VM thread); a_thenStop: OThread.Stop right
 	// after, so the scene ends while the warp is running (race test)

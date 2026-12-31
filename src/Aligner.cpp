@@ -655,6 +655,7 @@ namespace OAA
 			a.groundedLatch = false;
 			a.kneelingLatch = false;
 			a.lyingLatch = false;
+			a.kneelSinkOn = false;
 			a.latchWrongFor = 0.0f;
 			a.seated = false;
 			a.sampleCls = 0;
@@ -3128,6 +3129,11 @@ namespace OAA
 				}
 				a.lift = need > 0.5f ? std::min(need, cfg.maxLift * a.height) : 0.0f;
 			}
+			if (a.kneeling && a.kneelSinkOn) {
+				a.lift = a.kneelLiftHeld;
+			} else {
+				a.kneelLiftHeld = a.lift;
+			}
 			// OStim removes the heel lift in scenes not flagged "feetOnGround" (many standing scenes of
 			// some packs), which sinks the shoes into the floor. Give it back while the actor stands on
 			// its feet; the alignment below then treats it like any other heel lift.
@@ -3208,6 +3214,7 @@ namespace OAA
 			bool tiptoe = false;  // mouth to mouth: the shorter standing actor may go up on tiptoe
 			bool oral = false;    // mouth to groin: a standing actor may go up to a partner that can't come down
 			bool onPenis = false; // mouth on a penis (blowjob ...): in a 69 this one wins over the other mouth
+			bool sexTip = false;  // penis to vagina/anus: standing, the shorter one may go up on tiptoe too ([LegIK] bTiptoeSex)
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
@@ -3304,7 +3311,8 @@ namespace OAA
 			const auto posA = SP(boneA), posB = SP(boneB);
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, posA) - err(B, posB)), c.anchorA == "mouth" && c.anchorB == "mouth",
 				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus"),
-				c.anchorA == "mouth" && c.anchorB == "penis" });
+				c.anchorA == "mouth" && c.anchorB == "penis",
+				(c.anchorA == "penis" && (c.anchorB == "vagina" || c.anchorB == "anus")) || (c.anchorB == "penis" && (c.anchorA == "vagina" || c.anchorA == "anus")) });
 			const auto gap = (refPos(A, posA) + A.base) - (refPos(B, posB) + B.base);
 			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
@@ -4015,7 +4023,7 @@ namespace OAA
 				}
 			}
 			passes();
-			// tiptoe: a kiss between two standing actors where the taller one bends down and the
+			// tiptoe: a kiss (or, with bTiptoeSex, sex) between two standing actors where the taller one bends down and the
 			// shorter one was held at the floor: solve again with the shorter one allowed up a bit,
 			// splitting the gap by fTiptoeShare
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
@@ -4025,7 +4033,7 @@ namespace OAA
 				};
 				bool any = false;
 				for (const auto& r : rels) {
-					if (!r.tiptoe) {
+					if (!r.tiptoe && !(r.sexTip && cfg.tiptoeSex)) {
 						continue;
 					}
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
@@ -4359,6 +4367,7 @@ namespace OAA
 			}
 			// [LegIK] fKneelSink: a kneeler below its lift sits back toward the heels, knees planted
 			const bool kneelSinking = on && cfg.kneelLift && cfg.kneelSink > 0.0f && a.kneeling && !a.rig && a.kneelThigh > 0.0f && a.currentWorld.z < a.lift - 0.3f;
+			a.kneelSinkOn = kneelSinking;
 			const float liftPart = kneelSinking ? a.lift : a.kneeling ? std::clamp(a.currentWorld.z, 0.0f, a.lift) : standing ? a.standLift : 0.0f;
 			const bool kneelIK = cfg.kneelLift && a.kneeling && (a.currentWorld.z - liftPart > 0.3f || kneelSinking);
 			a.leanBackWorld = {};

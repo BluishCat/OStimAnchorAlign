@@ -646,6 +646,9 @@ namespace OAA::UI
 				EndDisabled();
 				BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
 				Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
+				Check("Tiptoe in standing sex too", "立ったままの挿入でも背伸びする", "tiptoesex", &g_cfg.tiptoeSex);
+				Help("Standing vaginal or anal sex: the shorter actor rises on tiptoe by the same share and limit as in a kiss, so the taller one doesn't have to bend all the way down.",
+					"立ったままの膣・アナルの挿入でも、キスと同じ分担と上限で背の低い側が背伸びし、背の高い側だけが膝を曲げ切らないようにします。");
 				EndDisabled();
 				Slider("Spread the feet: share", "足を開く：分担", "spreadshare", &g_cfg.spreadShare, 0.0f, 0.9f);
 				Help("A standing actor that is lowered also spreads its feet outward instead of only bending the knees, the way people stand wider to get down to a shorter partner. Share of the lowering done by the wider stance (0.4 = 40%). 0 = off.",
@@ -794,7 +797,7 @@ namespace OAA::UI
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
 					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
-					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1", "OA3PP_3PBackAndKissing" };
+					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1", "OA3PP_3PBackAndKissing", "BillyyStandface-2" };
 				if (Combo(L("OStim scene preset (kisses, carrying, oral, holding)", "OStimシーンのプリセット（キス・抱き上げ・オーラル・抱擁）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
@@ -809,8 +812,8 @@ namespace OAA::UI
 				if (const auto third = TestScene::ThirdName(); !third.empty()) {
 					TextDisabled("%s", std::format("{}: {}", T("3rd actor", "3人目"), third).c_str());
 				}
-				Help("For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot.",
-					"3人用のシーンID向けです。3人目をコンソールで選んでこのボタンを押し、開始する前に相手をコンソールで選び直してください（例：prid <フォームID>）。3人目はシーンの最後の位置に入ります。");
+				Help("For 3-actor scene ids: select the 3rd actor in the console and press this, then select the partner in the console (e.g. prid <formID>) before starting. The 3rd actor goes into the scene's last slot. \"Start on furniture\" takes the 3rd actor along too (a 3-actor scene on the bed).",
+					"3人用のシーンID向けです。3人目をコンソールで選んでこのボタンを押し、開始する前に相手をコンソールで選び直してください（例：prid <フォームID>）。3人目はシーンの最後の位置に入ります。「家具でシーン開始」でも3人目が加わります（ベッドでの3人のシーン）。");
 				// the buttons below need a scene id: greyed out (with a hint) instead of doing nothing
 				BeginDisabled(!ostimScene[0]);
 				if (Button(L("Start this OStim scene", "このOStimシーンで開始", "teststartid").c_str()) && ostimScene[0]) {
