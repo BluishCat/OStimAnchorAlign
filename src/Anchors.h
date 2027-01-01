@@ -60,6 +60,9 @@ namespace OAA
 		{
 			bool enabled = true;
 			bool probe = true;
+			// an invisible marker (vanilla "Lean on Table marker") whose collision box need not match
+			// the visible table it was placed at: probes look through it to the real surface below
+			bool invisible = false;
 		};
 		std::unordered_map<std::string, FurniturePolicy> furniture;
 		// first entry of the type chain (type, super type, ...) that has a policy, else "default"

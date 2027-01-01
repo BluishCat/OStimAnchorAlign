@@ -196,6 +196,9 @@ namespace OAA
 			a.furniture = {
 				{ "default", { true, true } },
 				{ "wall", { true, false } },
+				// the vanilla lean marker's collision box stands at a fixed height over its base; a lower
+				// table under it (player homes) had bodies lifted out of the invisible box, floating
+				{ "tableleanmarker", { true, true, true } },
 			};
 			return a;
 		}
@@ -380,6 +383,7 @@ namespace OAA
 					auto& f = a.furniture[key];
 					f.enabled = p.value("enabled", f.enabled);
 					f.probe = p.value("probe", f.probe);
+					f.invisible = p.value("invisible", f.invisible);
 				}
 			}
 

@@ -153,7 +153,8 @@ namespace OAA
 			return std::numeric_limits<float>::quiet_NaN();
 		}
 
-		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what, float a_sinkTol)
+		float ProbeDown(RE::bhkWorld* a_world, const RE::NiPoint3& a_from, float a_boneZ, float a_maxRise, float a_depth, std::string* a_what, float a_sinkTol,
+			const RE::TESObjectREFR* a_skip = nullptr, float a_refZ = std::numeric_limits<float>::quiet_NaN())
 		{
 			const float endZ = a_from.z - a_depth;
 			RE::NiPoint3 from = a_from;
@@ -162,7 +163,7 @@ namespace OAA
 				if (std::isnan(hit.z)) {
 					return hit.z;
 				}
-				if (hit.ignored) {
+				if (hit.ignored || (a_skip && hit.ref == a_skip)) {
 					from.z = hit.z - 2.0f;  // look further down
 					continue;
 				}
@@ -170,7 +171,7 @@ namespace OAA
 				// bone is under. Under it = there is an underside between the bone and the top:
 				// cast up from the bone (a ray starting inside a solid doesn't report it, and a
 				// mesh's top face is at the hit itself)
-				if (hit.z > a_boneZ + a_maxRise) {
+				if (hit.z > a_boneZ + a_maxRise && !(a_refZ >= hit.z)) {
 					// too far above to have sunk into it; the bone may be inside its collision
 					// (a ray starting in a solid doesn't report it), so continue just above the bone
 					from.z = std::min(hit.z - 0.5f, a_boneZ + 1.0f);
@@ -179,7 +180,9 @@ namespace OAA
 				// (a top up to a_sinkTol above the bone is one it sank into: a mattress's collision can
 				// have inner faces that an upward cast from a sunk foot or pelvis reports as an underside,
 				// which sent the probe on to the floor under the bed)
-				if (hit.z > a_boneZ + a_sinkTol) {
+				// (nor is a top the bone is above at the animation's reference height: a short actor sitting on
+				// a thin table top sank through it, the up-cast found its underside and the seat was missed)
+				if (hit.z > a_boneZ + a_sinkTol && !(a_refZ >= hit.z)) {
 					const auto up = CastZ(a_world, { from.x, from.y, a_boneZ }, hit.z + 0.5f);
 					if (!std::isnan(up.z) && !up.ignored && up.z < hit.z - 0.5f) {
 						from.z = std::min(up.z, a_boneZ + 1.0f) - 0.5f;  // continue below the underside
@@ -577,8 +580,9 @@ namespace OAA
 					chain += (chain.empty() ? "" : " < ") + t;
 				}
 				auto fref = a_snapshot.furniture.get();
-				logger::info("thread {} furniture: {} ({:08X}), anchors.json entry '{}': enabled={} probe={}{}", a_snapshot.threadID, chain,
+				logger::info("thread {} furniture: {} ({:08X}), anchors.json entry '{}': enabled={} probe={}{}{}", a_snapshot.threadID, chain,
 					fref ? fref->GetFormID() : 0, state.furnitureMatched, state.furniturePolicy.enabled, state.furniturePolicy.probe,
+					state.furniturePolicy.invisible ? " invisible (probes look through it)" : "",
 					settings.furniture ? "" : " [furniture scenes off in INI]");
 			}
 		}
@@ -1185,8 +1189,21 @@ namespace OAA
 				if (!pa || !pb) {
 					continue;
 				}
+				// moved apart/together by hand (OStim's alignment menu): the head moved with its owner,
+				// so measure as if the actors still stood where the scene puts them and the head turns
+				// after the partner's mouth (like the hands, [ArmIK] bFollowManualMove); beyond what
+				// the neck can make up, let go as before
+				auto moved = cfg.followManualMove ? A.manual - B.manual : RE::NiPoint3{};
+				if (!LegIK::Finite(moved) || moved.Length() > cfg.neckReach * A.height) {
+					moved = {};
+				}
+				if ((moved - A.neck.manualLogged).Length() > 2.0f) {
+					A.neck.manualLogged = moved;
+					logger::info("thread {} actor {:08X}: '{}' mouth goal follows a manual move of {} relative to actor {:08X}", a_state.threadID, A.formID,
+						c.action, Fmt(moved), B.formID);
+				}
 				const auto gap = ref(A, pa->world.translate - (pa == A.neck.mouth.get() ? A.lean.mouthMove : RE::NiPoint3{})) -
-				                 ref(B, pb->world.translate - (pb == B.neck.mouth.get() ? B.lean.mouthMove : RE::NiPoint3{}));
+				                 ref(B, pb->world.translate - (pb == B.neck.mouth.get() ? B.lean.mouthMove : RE::NiPoint3{})) - moved;
 				const float d = gap.Length();
 				// where A's mouth should be: the reference gap, scaled with the target's size
 				auto r = pb->world.translate + gap * B.RefRatio() - pa->world.translate;
@@ -1380,9 +1397,10 @@ namespace OAA
 			fallback.empty() ? "none"s : fallback, missing.empty() ? "none"s : missing);
 	}
 
-	void Aligner::ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise)
+	void Aligner::ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise, const RE::TESObjectREFR* a_seeThrough, bool a_seatAtRef)
 	{
 		a_actor.surface.fill(std::numeric_limits<float>::quiet_NaN());
+		a_actor.surfaceBelow.fill(std::numeric_limits<float>::quiet_NaN());
 		const auto cell = a_ref->GetParentCell();
 		const auto world = cell ? cell->GetbhkWorld() : nullptr;
 		if (!world || !a_actor.root) {
@@ -1405,7 +1423,15 @@ namespace OAA
 			const auto p = bone->world.translate - a_actor.prevWorld;
 			// knees keep a tight tolerance (a knee close under a table top is under it, not in it)
 			const float sinkTol = (k == 2 || k == 3 ? 1.0f : 8.0f) * h;
-			a_actor.surface[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceRef[k], sinkTol);
+			// furniture scenes: the pelvis's height at the animation's reference size; a top below it is
+			// the seat it sank into (a short actor on a table), not something it is under
+			const float ratio = a_actor.RefRatio();
+			const float refZ = a_seatAtRef && k == kProbePelvis && ratio > 0.01f ? a_actor.base.z + (p.z - a_actor.base.z - a_actor.heelWorld.z) / ratio : std::numeric_limits<float>::quiet_NaN();
+			a_actor.surface[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceRef[k], sinkTol, nullptr, refZ);
+			// the scene's invisible marker was hit: also find what is really under it (the visible table)
+			if (a_seeThrough && !std::isnan(a_actor.surface[k]) && a_actor.surfaceRef[k].starts_with(std::format("{:08X}", a_seeThrough->GetFormID()))) {
+				a_actor.surfaceBelow[k] = ProbeDown(world, p + RE::NiPoint3{ 0.0f, 0.0f, up }, p.z, a_maxRise, up + down, &a_actor.surfaceBelowRef[k], sinkTol, a_seeThrough, refZ);
+			}
 		}
 		a_actor.probed = true;
 	}
@@ -2739,7 +2765,8 @@ namespace OAA
 				if (window || !a.probed) {
 					// a surface further above a bone than this can't be one it sank into: it is something
 					// the actor is under (a table top over a bench whose collision reaches the bone)
-					ProbeSurfaces(a, actor.get(), 0.75f * std::max(cfg.maxLift, 1.0f) * a.height);
+					ProbeSurfaces(a, actor.get(), 0.75f * std::max(cfg.maxLift, 1.0f) * a.height,
+						a_state.furniturePolicy.invisible ? a_state.furniture.get().get() : nullptr, !a_state.furnitureTypes.empty());
 				}
 			} else {
 				a.probed = false;
@@ -3093,8 +3120,10 @@ namespace OAA
 			}
 			if (probeOn && cfg.maxLift > 0.0f) {
 				float need = 0.0f;
+				// (under an invisible marker the real surface counts: a low table under the vanilla lean
+				// marker had bodies lifted out of the marker's box, floating ~13 over the table)
 				auto check = [&](size_t k, float a_abs, float a_clearance) {
-					const float s = surfaceAt(k);
+					const float s = a.probed && !std::isnan(a.surfaceBelow[k]) ? a.surfaceBelow[k] : surfaceAt(k);
 					if (!std::isnan(s) && !std::isnan(a_abs)) {
 						need = std::max(need, s + a_clearance * a.height - a_abs);
 					}
@@ -3125,6 +3154,9 @@ namespace OAA
 						// floor below the scene's base; a foot on the floor beside the furniture finds that)
 						const float sf = surfaceAt(k);
 						float s = std::numeric_limits<float>::quiet_NaN();
+						if (!std::isnan(a.surfaceBelow[k]) || !std::isnan(a.surfaceBelow[k + 2])) {
+							continue;  // nobody stands on an invisible marker's box
+						}
 						if (!std::isnan(sf) && a.surfaceRef[k].starts_with(furnPrefix)) {
 							s = sf;
 						} else if ((std::isnan(sf) || sf < baseZ - 3.0f * a.height) && !std::isnan(surfaceAt(k + 2)) && a.surfaceRef[k + 2].starts_with(furnPrefix)) {
@@ -3429,7 +3461,9 @@ namespace OAA
 				auto head = [](const std::string& s) { return s == "mouth" || s == "head" || s == "neck"; };
 				return head(c.anchorA) || head(c.anchorB);
 			});
-			if (cfg.carryFallback && (rels.empty() || headOnly) && n == 2 && !anyCreature) {
+			// (not in furniture scenes: someone sitting on a table edge whose seat the probe missed is
+			// "lifted" next to a standing partner, and was lifted ~18 as if carried, floating over it)
+			if (cfg.carryFallback && (rels.empty() || headOnly) && n == 2 && !anyCreature && !a_state.furniture.get()) {
 				for (int32_t i = 0; i < 2; ++i) {
 					const auto& c = a_state.actors[i];
 					const auto& g = a_state.actors[1 - i];
@@ -4609,8 +4643,8 @@ namespace OAA
 		}
 
 		// neck before arms: hands that touch the partner's head then follow the turned head
+		UpdateManualMoves(a_state);  // (before the necks: they use the manual moves too)
 		UpdateNecks(a_state, a_delta);
-		UpdateManualMoves(a_state);
 		UpdateArms(a_state, a_delta);
 
 		if (!a_state.vrPlacementLogged && a_state.timer >= cfg.settleSeconds + cfg.sampleSeconds) {
@@ -4708,6 +4742,9 @@ namespace OAA
 					const float base = a.base.z;
 					for (size_t k = 0; k < a.surface.size(); ++k) {
 						ps += std::isnan(a.surface[k]) ? std::format(" {}=-", kNames[k]) : std::format(" {}={:+.1f}({})", kNames[k], a.surface[k] - base, a.surfaceRef[k]);
+						if (!std::isnan(a.surfaceBelow[k])) {
+							ps += std::format("->below {:+.1f}({})", a.surfaceBelow[k] - base, a.surfaceBelowRef[k]);
+						}
 					}
 				}
 				logger::info("thread {} node '{}' surfaces:{}", a_state.threadID, a_state.nodeID, ps);

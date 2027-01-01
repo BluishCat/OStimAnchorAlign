@@ -677,8 +677,8 @@ namespace OAA::UI
 				Slider("Touch distance", "触っているとみなす距離", "reach", &g_cfg.handReach, 1.0f, 50.0f, "%.0f");
 				Slider("Max hand shift", "手の移動の上限", "maxshift", &g_cfg.maxHandShift, 0.0f, 80.0f, "%.0f");
 				Check("Hands follow manual alignment", "手動で位置調整しても手を離さない", "followmove", &g_cfg.followManualMove);
-				Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift.",
-					"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。");
+				Help("When you move an actor with OStim's alignment menu (or SexLab's position adjust), touching hands follow the partner instead of letting go, up to Max hand shift. Kissing heads (neck IK) turn after the partner's mouth the same way.",
+					"OStim の位置調整メニュー（SexLab の位置調整）でアクターを動かしても、触れている手が相手についていきます。手の移動の上限まで。キス中の頭（首IK）も同じように相手の口を追います。");
 				Check("Hands on own knees follow them", "自分の膝に置いた手を膝に合わせる", "ownlegs", &g_cfg.followOwnLegs);
 				Help("When the knees are bent or straightened to correct the height (also for high heels), a hand resting on the actor's own knee or leg moves along instead of going through it.",
 					"身長差（ハイヒールの分も含む）の補正で膝を曲げ伸ばししたとき、自分の膝や脚に置いた手が一緒に動き、突き抜けなくなります。");

@@ -200,6 +200,7 @@ namespace OAA
 			float torsoRise = 0.0f;   // lying actors: head z - pelvis z, x scale (log; NaN = not lying)
 			float faceZ = 0.0f;       // lying actors: vertical part of the face direction (log; NaN = unknown)
 			float headHeight = 0.0f;  // lying actors: head above floor/surface, x scale (log)
+			RE::NiPoint3 manualLogged{};  // manual move the mouth goal last logged as followed (log)
 		};
 
 		struct ActorState
@@ -315,6 +316,10 @@ namespace OAA
 			// kProbeBones (NaN = nothing found), refreshed during the stage's sampling window
 			std::array<float, 6> surface{};
 			std::array<std::string, 6> surfaceRef{};  // what was hit (log)
+			// where surface[k] is the scene furniture and that is an invisible marker: the real surface
+			// under it (NaN otherwise); sunk bodies are lifted out of this one, not out of the marker box
+			std::array<float, 6> surfaceBelow{};
+			std::array<std::string, 6> surfaceBelowRef{};  // (log)
 			bool probed = false;
 			bool seated = false;         // resting on a raised surface (chair, bed, table); counted as lying
 			// pelvis at the animation's reference height (own scale and heels taken out): tells who sits
@@ -497,7 +502,7 @@ namespace OAA
 		void LogActor(const ThreadState& a_state, size_t a_index, RE::Actor* a_actor, RE::NiAVObject* a_root, const ActorState& a_s);
 		static bool IsCreature(RE::Actor* a_actor, const Anchors& a_anchors, std::string& a_race);
 		void Restore(ActorState& a_actor);
-		void ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise);
+		void ProbeSurfaces(ActorState& a_actor, RE::Actor* a_ref, float a_maxRise, const RE::TESObjectREFR* a_seeThrough = nullptr, bool a_seatAtRef = false);
 		void UpdateArms(ThreadState& a_state, float a_delta);
 		void UpdateManualMoves(ThreadState& a_state);
 		static void ReleaseArm(ArmState& a_arm);
