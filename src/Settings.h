@@ -104,6 +104,7 @@ namespace OAA
 		float kneeClearance = 3.0f;     // ... knee bone of a kneeling actor
 		float maxLift = 15.0f;          // largest lift out of a surface (x scale), 0 = never lift
 		bool liftPartners = true;       // partners touching a lifted body go up with it
+		bool seatDrop = true;           // an actor taller than the animation comes down onto the seat it floats above
 		bool verbose = false;
 		bool commandFile = false;  // [Debug] bCommandFile: run test commands from SKSE/OStimAnchorAlign_cmd.txt (development)
 		bool nst = true;  // NSFW Scene Tilt's Stage API: align inside its tilted stage

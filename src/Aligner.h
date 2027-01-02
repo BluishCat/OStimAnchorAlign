@@ -329,6 +329,7 @@ namespace OAA
 			bool onLap = false;          // above a partner whose pelvis rests on the seat
 			float lift = 0.0f;           // how far the body must go up to leave the surface it sank into
 			float liftShared = 0.0f;     // part of lift taken from a lifted partner ([Furniture] bLiftPartners)
+			float seatDropLogged = 0.0f; // last logged lowering onto the seat ([Furniture] bSeatDrop)
 			bool onFurniture = false;    // a foot or knee rests on the scene's furniture (probe)
 			std::string heights;         // classification inputs relative to the scene base (log)
 			float ikLift = 0.0f;         // world z the leg IK moved the planted knees/feet up last frame (lift)

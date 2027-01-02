@@ -174,6 +174,8 @@
     "Max lift": "Max lift",
     "Lift partners along": "Lift partners along",
     "When a body is lifted out of the bed, the partners touching it (lying on top, kneeling behind) go up by the same amount, so the bodies don't go into each other. Actors standing on the floor beside the bed follow through the usual rules.": "When a body is lifted out of the bed, the partners touching it (lying on top, kneeling behind) go up by the same amount, so the bodies don't go into each other. Actors standing on the floor beside the bed follow through the usual rules.",
+    "Lower taller actors onto the seat": "Lower taller actors onto the seat",
+    "An actor taller than the animation expects, sitting on a table or seat with the feet off the floor, floats above it by the extra height. This brings the hips down onto the surface. Actors whose feet rest on the floor are left as they are.": "An actor taller than the animation expects, sitting on a table or seat with the feet off the floor, floats above it by the extra height. This brings the hips down onto the surface. Actors whose feet rest on the floor are left as they are.",
     "Resting: pelvis/chest above the surface": "Resting: pelvis/chest above the surface",
     "Body clearance": "Body clearance",
     "A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.": "A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.",

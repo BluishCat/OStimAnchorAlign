@@ -3173,6 +3173,36 @@ namespace OAA
 					}
 				}
 				a.lift = need > 0.5f ? std::min(need, cfg.maxLift * a.height) : 0.0f;
+				// [Furniture] bSeatDrop: the seat doesn't scale with the actor, the animation does. Sitting on
+				// a table top at height s above the base, an actor taller than the animation's reference has
+				// the pelvis s x (ratio - 1) too high (OStim table idle, 1.216 on a 1.03 scene: ~12 over
+				// the top). Keep the pelvis' animated gap to the seat, scaled with the body, and come down
+				// that much; never below fBodyClearance, and not while a foot rests on the floor (no leg IK
+				// for seated actors: the soles would go into it)
+				if (cfg.seatDrop && a.lift <= 0.0f && a.seated && a.pelvisRests && !a.onLap && !furnPrefix.empty() && refRatio > 1.01f && !std::isnan(pelvisAbs)) {
+					const float s = !std::isnan(a.surfaceBelow[kProbePelvis]) ? a.surfaceBelow[kProbePelvis] :
+					                a.surfaceRef[kProbePelvis].starts_with(furnPrefix) ? surfaceAt(kProbePelvis) :
+					                                                                      std::numeric_limits<float>::quiet_NaN();
+					if (!std::isnan(s) && s > baseZ + 5.0f) {
+						float drop = (pelvisAbs - s) - (atRef(pelvisAbs) - s) * refRatio;
+						drop = std::min(drop, pelvisAbs - s - cfg.bodyClearance * a.height);
+						for (size_t k = 0; k < 2; ++k) {
+							if (!std::isnan(legAbs[k])) {
+								// (the ankle bone sits ~9 x scale over the sole)
+								drop = std::min(drop, legAbs[k] - floorAt(k) - 9.0f * a.height);
+							}
+						}
+						drop = std::min(drop, cfg.maxLift * a.height);
+						if (drop > 0.5f) {
+							a.lift = -drop;
+							if (std::fabs(drop - a.seatDropLogged) > 2.0f) {
+								a.seatDropLogged = drop;
+								logger::info("thread {} actor {:08X}: sits {:.1f} lower onto the seat (taller than the animation: height {:.3f} / reference {:.3f}, seat {:+.1f}, pelvis {:+.1f})",
+									a_state.threadID, a.formID, drop, a.height, a.sceneScale, s - baseZ, pelvisAbs - baseZ);
+							}
+						}
+					}
+				}
 			}
 			if (a.kneeling && a.kneelSinkOn) {
 				a.lift = a.kneelLiftHeld;
@@ -3752,7 +3782,7 @@ namespace OAA
 					bool changed = false;
 					for (const auto [i, j] : ties) {
 						for (const auto [to, from] : { std::pair{ i, j }, std::pair{ j, i } }) {
-							if (lifts[from] > lifts[to] + 0.01f && shares(to)) {
+							if (lifts[from] > std::max(lifts[to], 0.0f) + 0.01f && shares(to)) {  // (a seat drop is never passed on)
 								lifts[to] = lifts[from];
 								changed = true;
 							}
@@ -4136,7 +4166,8 @@ namespace OAA
 		// the lift out of a surface also applies without any rule (nothing else moves the actor)
 		for (size_t i = 0; i < n; ++i) {
 			const auto& a = a_state.actors[i];
-			if (a.FixedCreature() || a.vrPinned || a.lift <= 0.0f) {
+			// (a seated actor lowered onto the seat has a negative lift: [Furniture] bSeatDrop)
+			if (a.FixedCreature() || a.vrPinned || (a.lift <= 0.0f && !(a.lift < 0.0f && a.seated))) {
 				continue;
 			}
 			if (takes(i)) {

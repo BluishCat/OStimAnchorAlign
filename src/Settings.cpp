@@ -190,6 +190,7 @@ namespace OAA
 		s.kneeClearance = std::clamp(ReadFloat(L"Furniture", L"fKneeClearance", s.kneeClearance), 0.0f, 30.0f);
 		s.maxLift = std::clamp(ReadFloat(L"Furniture", L"fMaxLift", s.maxLift), 0.0f, 60.0f);
 		s.liftPartners = ReadInt(L"Furniture", L"bLiftPartners", 1) != 0;
+		s.seatDrop = ReadInt(L"Furniture", L"bSeatDrop", 1) != 0;
 		s.nst = ReadInt(L"NST", L"bEnabled", 1) != 0;
 		s.verbose = ReadInt(L"Debug", L"bVerboseLog", 0) != 0;
 		s.commandFile = ReadInt(L"Debug", L"bCommandFile", 0) != 0;
@@ -313,6 +314,7 @@ namespace OAA
 		WriteFloat(L"Furniture", L"fKneeClearance", kneeClearance);
 		WriteFloat(L"Furniture", L"fMaxLift", maxLift);
 		WriteInt(L"Furniture", L"bLiftPartners", liftPartners ? 1 : 0);
+		WriteInt(L"Furniture", L"bSeatDrop", seatDrop ? 1 : 0);
 		WriteInt(L"NST", L"bEnabled", nst ? 1 : 0);
 		WriteInt(L"VR", L"bMovePlayer", vrMovePlayer ? 1 : 0);
 		WriteInt(L"Debug", L"bVerboseLog", verbose ? 1 : 0);

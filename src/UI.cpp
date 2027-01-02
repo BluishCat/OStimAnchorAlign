@@ -737,6 +737,9 @@ namespace OAA::UI
 				Check("Lift partners along", "相手も一緒に持ち上げる", "liftpartners", &g_cfg.liftPartners);
 				Help("When a body is lifted out of the bed, the partners touching it (lying on top, kneeling behind) go up by the same amount, so the bodies don't go into each other. Actors standing on the floor beside the bed follow through the usual rules.",
 					"沈み込んだ体を持ち上げるとき、触れている相手（上に乗っている人、後ろで膝立ちの人）も同じだけ持ち上げ、体どうしがめり込まないようにします。ベッド脇の床に立っている人は通常のルールで追従します。");
+				Check("Lower taller actors onto the seat", "背の高い人を座面まで下げる", "seatdrop", &g_cfg.seatDrop);
+				Help("An actor taller than the animation expects, sitting on a table or seat with the feet off the floor, floats above it by the extra height. This brings the hips down onto the surface. Actors whose feet rest on the floor are left as they are.",
+					"アニメの想定より背の高い人がテーブルや座面に足を浮かせて座っていると、身長の差だけ浮きます。これを面まで下げます。足が床に着いている人はそのままです。");
 				Slider("Resting: pelvis/chest above the surface", "座っている判定：面から骨盤・胸までの高さ", "rest", &g_cfg.restHeight, 0.0f, 40.0f, "%.0f");
 				Slider("Body clearance", "体と面の間隔", "bodyclear", &g_cfg.bodyClearance, 0.0f, 20.0f, "%.1f");
 				Help("A pelvis or chest bone closer than this to the surface under it counts as sunk in, and the actor is lifted. Larger = lifted sooner.",
