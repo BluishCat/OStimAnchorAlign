@@ -646,9 +646,9 @@ namespace OAA::UI
 				EndDisabled();
 				BeginDisabled(g_cfg.tiptoeMax <= 0.0f);
 				Slider("Kiss: shorter actor's share", "キス：背の低い側の分担", "tipshare", &g_cfg.tiptoeShare, 0.05f, 0.95f);
-				Check("Tiptoe in standing sex too", "立ったままの挿入でも背伸びする", "tiptoesex", &g_cfg.tiptoeSex);
-				Help("Standing vaginal or anal sex: the shorter actor rises on tiptoe by the same share and limit as in a kiss, so the taller one doesn't have to bend all the way down.",
-					"立ったままの膣・アナルの挿入でも、キスと同じ分担と上限で背の低い側が背伸びし、背の高い側だけが膝を曲げ切らないようにします。");
+				Check("Tiptoe in standing sex and embraces too", "立ったままの挿入や抱擁でも背伸びする", "tiptoesex", &g_cfg.tiptoeSex);
+				Help("Standing vaginal or anal sex, and standing embraces or holds (chests kept together, e.g. fingering or groping while standing): the shorter actor rises on tiptoe by the same share and limit as in a kiss, so the taller one doesn't have to bend all the way down.",
+					"立ったままの膣・アナルの挿入や、立ったままの抱擁・抱き寄せ（胸の高さを合わせるステージ。立ったままの手マンや愛撫など）でも、キスと同じ分担と上限で背の低い側が背伸びし、背の高い側だけが膝を曲げ切らないようにします。");
 				EndDisabled();
 				Slider("Spread the feet: share", "足を開く：分担", "spreadshare", &g_cfg.spreadShare, 0.0f, 0.9f);
 				Help("A standing actor that is lowered also spreads its feet outward instead of only bending the knees, the way people stand wider to get down to a shorter partner. Share of the lowering done by the wider stance (0.4 = 40%). 0 = off.",
@@ -797,7 +797,8 @@ namespace OAA::UI
 				static int preset = 0;
 				static const char* kPresets[] = { "-", "OARE_StandingHoldingSexKiss", "OARE_SittingSexKissing", "OStim2PMissionaryKissMF", "OARE_MissionaryHugKiss",
 					"OARE_PrincessCarryEmbrace", "OARE_PrincessCarryHandOnFace", "OARE_PrincessCarryKiss", "BillyySitbj-2", "BillyyKneelbj2-2",
-					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1", "OA3PP_3PBackAndKissing", "BillyyStandface-2" };
+					"OARE_CowgirlSquattingLetGo", "OStim2PStandingHoldingMF", "OStim2PStandingHoldingFromBehindMF", "OStim2PStandingHugMF", "OStim2PStandingSpankMF", "OA3PP_3PStandingRearSexF2HoldF1", "OA3PP_3PBackAndKissing", "BillyyStandface-2",
+					"BillyyFinger2-1", "BillyyFinger2-3", "OStim2PStandingGropingBreastsFromBehindMF", "OARE_StandingGropingBreasts" };
 				if (Combo(L("OStim scene preset (kisses, carrying, oral, holding)", "OStimシーンのプリセット（キス・抱き上げ・オーラル・抱擁）", "ostimpreset").c_str(), &preset, kPresets, static_cast<int>(std::size(kPresets))) && preset > 0) {
 					strncpy_s(ostimScene, kPresets[preset], _TRUNCATE);
 				}
@@ -941,8 +942,8 @@ namespace OAA::UI
 			Help("Some carrying stages declare no contact at all (e.g. OARE Princess Carry Embrace), so a taller carried actor floats above a shorter carrier's arms. With this on, the carried actor is aligned to the carrier's arms.",
 				"抱き上げのステージには接触の指定が何もないものがあります（例：OARE Princess Carry Embrace）。そのままでは、背の高い人を背の低い人が抱くと腕の上に浮きます。オンにすると、抱かれている側を抱く側の腕に合わせます。");
 			Check("Align standing holds without body contact", "体の接触の指定がない立ったままの抱擁も合わせる", "hold", &g_cfg.holdFallback);
-			Help("Some standing stages only declare hands on the partner's body (e.g. OStim Standing Holding / Holding From Behind), so nothing evened out the height and a taller actor stood upright over a shorter partner. With this on, their chests are kept together as in an embrace and the taller actor bends down.",
-				"立ったままのステージには、相手の体に手を添えることしか指定がないものがあります（例：OStimのStanding Holding / Holding From Behind）。そのままでは身長差が補正されず、背の高い人が背の低い相手の上で棒立ちになります。オンにすると、抱擁と同じように胸の高さを合わせ、背の高い人がかがみます。");
+			Help("Some standing stages only declare hands on the partner (body, hips, breasts, butt, thighs, or fingering / a handjob; e.g. OStim Standing Holding / Holding From Behind), so nothing evened out the height and a taller actor stood upright over a shorter partner while the arm stretched down. With this on, their chests are kept together as in an embrace and the taller actor bends down.",
+				"立ったままのステージには、相手に手を添えることしか指定がないものがあります（体・腰・胸・尻・太もも、手マンや手コキ。例：OStimのStanding Holding / Holding From Behind）。そのままでは身長差が補正されず、背の高い人が背の低い相手の上で棒立ちになり、腕だけが伸びます。オンにすると、抱擁と同じように胸の高さを合わせ、背の高い人がかがみます。");
 			Check("Align actors a group scene leaves out", "グループシーンで取り残された人も合わせる", "group", &g_cfg.groupFallback);
 			Help("In scenes with three or more actors, the scene file sometimes declares nothing between one actor and the others (e.g. one woman only leaning on the second), so that actor got no correction and a taller one stood upright. With this on, such an actor keeps its nearest body contact (head, chest, pelvis or hands) as in the animation and bends down too.",
 				"3人以上のシーンでは、ある人と他の人の間に何も指定がないことがあります（例：1人目が2人目に寄りかかるだけ）。その人は補正されず、背が高いと棒立ちのままでした。オンにすると、アニメ上でいちばん近い体の接触（頭・胸・腰・手）を保つように合わせ、その人もかがみます。");

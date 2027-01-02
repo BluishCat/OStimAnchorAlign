@@ -70,7 +70,7 @@ namespace OAA
 		float spineLean = 0.5f;
 		float maxSpineLean = 25.0f;
 		float kneelTorsoUp = 15.0f;
-		float breastUp = 3.0f;       // extra hand offset on breast targets (target's up axis, units at height 1.0)
+		float breastUp = 0.0f;       // extra hand offset on breast targets (target's up axis, units at height 1.0)
 		float breastForward = 0.0f;  // ... and forward axis (away from the chest)
 		bool neckIK = true;              // turn neck/head so mouths meet what the body offset couldn't line up
 		bool neckAllMouth = false;       // ... for every mouth rule, not just kissing (mouth to mouth)

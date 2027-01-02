@@ -46,7 +46,8 @@ action metadata:
   down may come off the floor a little). It takes `fTiptoeShare` (35%) of the height gap, at most what
   its legs and feet can carry. Not used with high heels.
   Since 0.13.13 also in oral scenes: a standing actor rises to a taller partner who sits or kneels and can't come down.
-  Since 0.13.23 also in standing vaginal and anal sex (`bTiptoeSex`, on by default).
+  Since 0.13.23 also in standing vaginal and anal sex (`bTiptoeSex`, on by default), and since 0.13.26 in
+  standing embraces and holds (chest to chest, incl. the standing-hold fallback below; same switch).
 - **Rising toward a partner who can't move** (since 0.12.1, `fStandRiseMax`): when a standing or
   squatting actor's partner can't move up or down (lying on the floor, a fixed creature), the standing one
   straightens the knees to go up, feet kept flat on the floor, e.g. a shorter actor squatting over a
@@ -60,7 +61,8 @@ action metadata:
   and there is no spread when one foot is lifted or on all fours (since 0.13.22).
 - Standing stages that only declare hands on the partner (OStim Standing Holding / Holding From Behind /
   Spank: no body contact) keep the chests together as in an embrace, so a taller actor bends down to a
-  shorter partner instead of standing upright (since 0.13.16, `[General] bHoldFallback`).
+  shorter partner instead of standing upright (since 0.13.16, `[General] bHoldFallback`). Since 0.13.26 this
+  also covers hands on the thighs and standing fingering / handjobs (e.g. Billyy Finger 2).
 - Scenes with three or more actors where the scene file declares nothing between one actor and the
   others (e.g. Open Animations 3PP "3P Standing Rear Sex F2 Hold F1", where the third woman is only
   leaned on): that actor keeps her nearest body contact from the animation (head, chest, hips or hands),
@@ -123,7 +125,7 @@ action metadata:
 
 **Pause hotkey:** default **Left Shift + Pause** pauses/resumes all corrections. While paused (or when there is nothing to correct) the skeleton is left completely untouched, e.g. for posing with other tools.
 
-**Hands on breasts:** `fBreastUp` / `fBreastForward` under `[ArmIK]` move the hands up/down and forward/back (default 3 up). Raise them for bodies with bigger breasts than the animation expects.
+**Hands on breasts:** `fBreastUp` / `fBreastForward` under `[ArmIK]` move the hands up/down and forward/back (default 0 = as animated; before 0.13.26 it was 3 up). Raise them for bodies with bigger breasts than the animation expects.
 
 **Creatures:** with `[Creatures] bEnabled = 1` (default) scenes with creatures are aligned too. The creature stays where the animation puts it; the human actors adapt to it (body, legs, hands). **Two-legged creatures** (since 0.13.18, off by default): with `[Creatures] bBipedIK = 1` (menu: 3. Advanced > Creatures > Biped IK), giants, trolls, werewolves, lurkers, rieklings and other creatures whose skeleton has two legs, pelvis, chest, neck and head share the height correction like a human actor and use leg, arm and neck IK. Other skeletons, and creatures the player controls, stay fixed. Takes effect from the next scene. Contributed by Unitek1. A creature counts as the size its animations were made for (`iHeightMode = 0`); `iHeightMode = 1` uses its measured skeleton scale instead. Creature bone names can be extended in `anchors.json` (`creatureBones`, `creatureHandTargets`).
 
@@ -215,6 +217,7 @@ The result is `build\release\OStimAnchorAlign.dll`. To test it, replace the DLL 
 
 ## Changelog
 
+- **0.13.26**: Standing fingering and holds: stages that only declare a hand on the partner's thigh, vulva, anus or penis (e.g. Billyy Finger 2, stage 3) got no height correction, so the taller actor stood upright and only the arm stretched down; the standing-hold fallback now covers them ([General] bHoldFallback). In standing embraces and holds (chest to chest) the shorter actor now rises on tiptoe to share the gap, as in a kiss or standing sex ([LegIK] bTiptoeSex, menu "Tiptoe in standing sex and embraces too"). Reported by SanuraG. Hands on breasts: the default extra lift [ArmIK] fBreastUp is now 0 (was 3, meant for large body presets), so groping hands land where the animation puts them instead of above the breasts; existing INIs keep their value. Reported by xaote.
 - **0.13.25**: Tables: a short actor sitting on a table no longer floats above it. The seat probe treated a thin table top the body had sunk through as something above it and missed the seat, and the "carried" fallback then lifted her about 18 units as if a standing partner held her; the seat is now found by the animation's reference height, and the carry fallback stays out of furniture scenes. The vanilla "Lean on Table marker" is treated as invisible: bodies are lifted out of the real table under it, not out of the marker's collision box (a lower table under the marker, as in some player homes, lifted a short actor about 12 units too high). Reported by SanuraG. Kissing heads (neck IK) now follow OStim's alignment menu (and SexLab's position adjust): the mouth goal is measured as if the actors still stood where the scene puts them, like touching hands ([ArmIK] bFollowManualMove). Reported by accountfor4ktextinagame.
 - **0.13.24**: Standing on a bed whose top is higher than OStim's marker (modded beds): the actors no longer go on tiptoe through the mattress. The lift onto the bed top was counted as a tiptoe rise, so the heels came up and the balls of the feet went down to the floor under the mattress; tiptoe now starts from the bed top. Stage switches: a stage already seen in the running scene starts from its last offsets the moment it is entered (then it is measured again), instead of keeping the previous stage's offsets until the new one is measured and then sliding over. OStim goes back and forth between the same stages a lot, so on beds the lift no longer changes late on every switch. Reported by Berkman13.
 - **0.13.23**: Kneeling kiss on a bed: the actors no longer bob up and down or float above the bed. While the taller kneeler sat back, the mod kept measuring how far to lift her out of the mattress from her own lowered knees, so the lift grew with every thrust and was passed on to everyone in the scene; the lift is now kept as it was when she started to sit back. Standing vaginal and anal sex: the shorter actor now rises on tiptoe as in a kiss, so the taller one bends less ([LegIK] bTiptoeSex, on by default; menu: Leg IK > Tiptoe in standing sex too). Test scene: "Start on furniture" takes the 3rd actor along. Reported by SanuraG.

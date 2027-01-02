@@ -132,7 +132,7 @@ namespace OAA
 				s.languageFile.push_back(static_cast<char>(c));  // file names are ASCII
 			}
 		}
-		s.breastUp = ReadFloat(L"ArmIK", L"fBreastUp", 3.0f);
+		s.breastUp = ReadFloat(L"ArmIK", L"fBreastUp", 0.0f);
 		s.breastForward = ReadFloat(L"ArmIK", L"fBreastForward", 0.0f);
 		s.neckIK = ReadInt(L"NeckIK", L"bEnabled", 1) != 0;
 		s.neckAllMouth = ReadInt(L"NeckIK", L"bAllMouthRules", 0) != 0;

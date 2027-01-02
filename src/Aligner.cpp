@@ -3260,6 +3260,7 @@ namespace OAA
 			bool oral = false;    // mouth to groin: a standing actor may go up to a partner that can't come down
 			bool onPenis = false; // mouth on a penis (blowjob ...): in a 69 this one wins over the other mouth
 			bool sexTip = false;  // penis to vagina/anus: standing, the shorter one may go up on tiptoe too ([LegIK] bTiptoeSex)
+			bool bodyTip = false; // chest to chest (embrace, hold fallback): standing, the shorter one may go up on tiptoe too ([LegIK] bTiptoeSex)
 		};
 		std::vector<Rel> rels;
 		rels.reserve(a_state.constraints.size());
@@ -3357,7 +3358,8 @@ namespace OAA
 			rels.push_back({ c.a, c.b, c.weight, -(err(A, posA) - err(B, posB)), c.anchorA == "mouth" && c.anchorB == "mouth",
 				c.anchorA == "mouth" && (c.anchorB == "penis" || c.anchorB == "vagina" || c.anchorB == "anus"),
 				c.anchorA == "mouth" && c.anchorB == "penis",
-				(c.anchorA == "penis" && (c.anchorB == "vagina" || c.anchorB == "anus")) || (c.anchorB == "penis" && (c.anchorA == "vagina" || c.anchorA == "anus")) });
+				(c.anchorA == "penis" && (c.anchorB == "vagina" || c.anchorB == "anus")) || (c.anchorB == "penis" && (c.anchorA == "vagina" || c.anchorA == "anus")),
+				c.anchorA == "chest" && c.anchorB == "chest" });
 			const auto gap = (refPos(A, posA) + A.base) - (refPos(B, posB) + B.base);
 			nearest = std::min(nearest, std::hypot(gap.x, gap.y));
 			if (c.group >= 0) {
@@ -3540,7 +3542,7 @@ namespace OAA
 
 		// [General] bHoldFallback: two standing actors that only hold each other (OStim Standing
 		// Holding / Holding From Behind declare holdingbody hand actions and no body contact; also hands on
-		// the hips, breasts or butt) got no
+		// the hips, breasts or butt; fingering / handjob / a hand on the thigh while standing) got no
 		// correction, so a taller actor stood upright over a shorter partner and only the arms
 		// reached down. Keep the chests at their reference-height relation, as for an embrace
 		// (hugging / cuddling: chest -> chest w0.4), so the taller one bends down (leg IK).
@@ -3550,7 +3552,8 @@ namespace OAA
 				auto standing = [](const ActorState& s) { return s.grounded && !s.lying && !s.kneeling; };
 				if (standing(a_state.actors[0]) && standing(a_state.actors[1])) {
 					for (const auto& hr : a_state.handRules) {
-						if (hr.target == "body" || hr.target == "hip" || hr.target == "breast" || hr.target == "butt") {
+						const auto& t = hr.target;
+						if (t == "body" || t == "hip" || t == "breast" || t == "butt" || t == "vulva" || t == "anus" || t == "penis" || t == "testicles" || t == "thigh" || t == "leg") {
 							holder = hr.a;
 							held = hr.b;
 							break;
@@ -3564,7 +3567,7 @@ namespace OAA
 				const auto chestA = FindBone(A, "chest", _anchors);
 				const auto chestB = FindBone(B, "chest", _anchors);
 				if (chestA && chestB) {
-					rels.push_back({ holder, held, 0.4f, -(err(A, SP(chestA)) - err(B, SP(chestB))) });
+					rels.push_back({ holder, held, 0.4f, -(err(A, SP(chestA)) - err(B, SP(chestB))), false, false, false, false, true });
 				} else {
 					holder = held = -1;
 				}
@@ -4070,7 +4073,7 @@ namespace OAA
 				}
 			}
 			passes();
-			// tiptoe: a kiss (or, with bTiptoeSex, sex) between two standing actors where the taller one bends down and the
+			// tiptoe: a kiss (or, with bTiptoeSex, sex or an embrace/hold) between two standing actors where the taller one bends down and the
 			// shorter one was held at the floor: solve again with the shorter one allowed up a bit,
 			// splitting the gap by fTiptoeShare
 			if (cfg.LegIKOn() && cfg.tiptoeMax > 0.0f) {
@@ -4080,7 +4083,7 @@ namespace OAA
 				};
 				bool any = false;
 				for (const auto& r : rels) {
-					if (!r.tiptoe && !(r.sexTip && cfg.tiptoeSex)) {
+					if (!r.tiptoe && !((r.sexTip || r.bodyTip) && cfg.tiptoeSex)) {
 						continue;
 					}
 					const size_t ia = static_cast<size_t>(r.a), ib = static_cast<size_t>(r.b);
